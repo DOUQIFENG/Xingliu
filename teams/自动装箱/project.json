@@ -1,0 +1,31 @@
+{
+  "name": "自动装箱",
+  "demo": "goals",
+  "description": "给出装箱和摆放要求，星流生成两种算法。点预览，拖动件数滑杆。",
+  "files": [
+    "装箱目标.xing",
+    "仓库.xing"
+  ],
+  "trials": [
+    {
+      "name": "整箱边界",
+      "view": "web",
+      "params": {
+        "货量": 12
+      },
+      "expect": {
+        "contains": "需要 1 箱"
+      }
+    },
+    {
+      "name": "额外一件",
+      "view": "web",
+      "params": {
+        "货量": 13
+      },
+      "expect": {
+        "contains": "需要 2 箱"
+      }
+    }
+  ]
+}

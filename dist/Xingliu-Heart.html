@@ -37,14 +37,14 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
 <div role="alert" id="error"></div>
 <noscript>请用启用 JavaScript 的浏览器打开。</noscript>
 </main>
-<script>/* 星流 Xingliu 0.6.0 | independent lexer, parser and interpreter | no dependencies */
+<script>/* 星流 Xingliu 0.7.0 | independent lexer, parser and interpreter | no dependencies */
 (function (root, factory) {
   'use strict';
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Xingliu = factory();
 })(globalThis, function () {
   'use strict';
-  const VERSION = '0.6.0';
+  const VERSION = '0.7.0';
   const own = (obj,k) => Object.prototype.hasOwnProperty.call(obj,k);
   const MAX_LIST = 12000, MAX_TEXT = 64000, MAX_SOURCE = 100000;
   class XingError extends Error {
@@ -199,6 +199,15 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     }
     statement(top) {
       const t=this.t,k=t.k;
+      if(k==='id'&&['目标','goal'].includes(t.v)&&this.a[this.i+1]?.k==='id'){
+        if(!top)syntax(t,'目标只能放在顶层。');
+        return readGoal(this,t);
+      }
+      if(k==='id'&&['帧率目标','targetFPS'].includes(t.v)&&this.a[this.i+1]?.k==='num'){
+        this.i++;const fps=this.need('num').v;
+        if(!top||!Number.isInteger(fps)||fps<15||fps>120)syntax(t,'帧率目标需要是顶层的 15 到 120 间整数。');
+        return ast('fps',t,{fps});
+      }
       if(k==='id'&&['保证','ensure'].includes(t.v)&&this.a[this.i+1]?.k==='id'){
         if(!top)syntax(t,'保证只能写在程序最外层。');
         this.i++;const name=this.name();this.need('(');
@@ -378,14 +387,17 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
   }
   function parse(src,reuse=false) {
     try {
-      const body=parseBody(src,reuse);
+      const items=prepareGoals(parseBody(src,reuse)),settings=items.filter(b=>b.op==='fps');
+      if(settings.length>1)syntax(settings[1].t,'一个项目只能声明一次帧率目标。');
+      const body=items.filter(b=>b.op!=='fps');
       const frames=body.filter(s=>s.op==='frame');
       if(frames.length>1)syntax(frames[1].t,'只允许一个每帧代码块。','把绘图和更新逻辑写在同一个每帧块里。');
       const surfaces=body.filter(s=>s.op==='surface');
       if(frames.length&&surfaces.length)syntax(frames[0].t,'有多个入口时，请把每帧块改成 游戏 "标题" { ... }。');
       const seen=new Set();
       for(const s of surfaces){if(seen.has(s.kind))syntax(s.t,'同一个入口只能定义一次。');seen.add(s.kind);}
-      return {pending:body.find(s=>s.op==='bind'&&s.val.op==='fn'&&!s.val.block&&s.val.body.op==='id'&&s.val.body.name==='待补')?.name,laws:body.filter(s=>s.op==='law'),cases:body.filter(s=>s.op==='example'),body:body.filter(s=>!['frame','surface','rule','example','law'].includes(s.op)),rules:body.filter(s=>s.op==='rule'),surfaces,frame:frames[0]||null};
+      if(settings.length&&!frames.length&&!surfaces.some(s=>s.kind==='game'))syntax(settings[0].t,'帧率目标需要游戏或每帧入口。');
+      return {fps:settings[0]?.fps,goals:body.filter(b=>b.goal).map(b=>b.goal),pending:body.find(s=>s.op==='bind'&&s.val.op==='fn'&&!s.val.block&&s.val.body.op==='id'&&s.val.body.name==='待补')?.name,laws:body.filter(s=>s.op==='law'),cases:body.filter(s=>s.op==='example'),body:body.filter(s=>!['frame','surface','rule','example','law'].includes(s.op)),rules:body.filter(s=>s.op==='rule'),surfaces,frame:frames[0]||null};
     } catch(e){throw safeError(e);}
   }
 
@@ -910,7 +922,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
           }catch(err){if(s.op==='can'&&err.kind==='违反约束')return false;throw err;}
         }
         case 'id':return e.get(s.name,t).value;
-        case 'fn':return new Fn(s.name,{...s,env:e.capture(this.main)});
+        case 'fn':if(s.body?.op==='objective')return objectiveFunction(s.body.plan,s.t);return new Fn(s.name,{...s,env:e.capture(this.main)});
         case 'list':listLimit(s.items.length,t);return s.items.map(i=>this.val(i,e));
         case 'record':return new Record(new Map(s.items.map(([k,v])=>[k,this.val(v,e)])));
         case 'str':{
@@ -1133,6 +1145,214 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       },req.length+opt.length);
     }
   }
+  /* --- OBJECTIVE --- */
+  // A finite integer relation plus an optimization direction, compiled to a
+  // callable total function on the declared domain (and nowhere else).
+  const planCache=new Map();
+  function readGoal(a,t){
+    a.i++;
+    const name=a.name(),int=()=>{
+      const sign=a.eat('-')?-1:1,n=a.need('num','目标需要整数。');
+      if(!Number.isSafeInteger(n.v)||n.v>1000000000)syntax(n,'目标边界需要在正负十亿内。');
+      return sign*n.v;
+    },span=()=>{
+      const lo=int();a.need('..','请用 起点..终点 指定整数范围。');const hi=int();
+      if(hi<lo)syntax(t,'目标范围写反了。');return [lo,hi];
+    };
+    a.need('(');
+    const inputs=a.sequence(')',()=>{const key=a.name();a.need('in','用「在」注明输入范围。');return {key,span:span()};});
+    const vars=inputs.map(x=>x.key);
+    if(!inputs.length||inputs.length>3||vars.includes('结果')||new Set(vars).size!==vars.length)
+      syntax(t,'目标允许 1 到 3 个不重复的参数，不能用「结果」作为参数名。');
+    const direction=a.name();
+    if(!['最小','最大','min','max'].includes(direction))syntax(t,'选择「最小」或「最大」的可行结果。');
+    const output=span();
+    let budget=65536,prefer='空间';
+    if(a.t.k==='id'&&a.t.v==='预算'){a.i++;budget=int();if(budget<0)syntax(t,'查表数据预算不能为负数。');}
+    if(a.t.k==='id'&&a.t.v==='优先'){a.i++;prefer=a.name();if(!['速度','空间'].includes(prefer))syntax(t,'优先项应为速度或空间。');}
+    a.need('=>','请用 => 指定结果需要满足的关系。');a.nl();
+    return ast('solve',t,{name,vars,domains:inputs.map(x=>x.span),output,min:['min','最小'].includes(direction),budget,prefer,predicate:a.expr()});
+  }
+  const goalFingerprint=x=>JSON.stringify(x,(k,v)=>k==='t'?undefined:v);
+  const domainSize=g=>g.domains.reduce((a,[l,h])=>a*(h-l+1),1);
+  function goalIndex(domains,vars,values,t){
+    let k=0;
+    for(let i=0;i<domains.length;i++){
+      const [l,h]=domains[i],v=values[i];
+      if(!Number.isSafeInteger(v)||v<l||v>h)
+        fail(t,'目标参数「'+vars[i]+'」超出已验证的整数范围 '+l+'..'+h+'。','扩大输入区间后重新求解。');
+      k=k*(h-l+1)+v-l;
+    }
+    return k;
+  }
+  // Structural expressions, never user-provided JavaScript.
+  function evaluateRule(tree){
+    const [op,x,y]=tree;
+    if(op==='v')return a=>a[x];
+    if(op==='k')return ()=>x;
+    const left=evaluateRule(x),right=y?evaluateRule(y):null;
+    switch(op){
+      case '+':return a=>left(a)+right(a);
+      case '-':return a=>left(a)-right(a);
+      case '*':return a=>left(a)*right(a);
+      case '/':return a=>left(a)/right(a);
+      case 'ceil':return a=>Math.ceil(left(a));
+      case 'floor':return a=>Math.floor(left(a));
+      case 'max':return a=>Math.max(left(a),right(a));
+      case 'min':return a=>Math.min(left(a),right(a));
+      case 'abs':return a=>Math.abs(left(a));
+      default:throw Error('未知目标算子。');
+    }
+  }
+  function showRule(rule,vars){
+    const [op,x,y]=rule;
+    if(op==='k')return String(x);
+    if(op==='v')return vars[x];
+    const fn={ceil:'向上',floor:'取整',max:'最大',min:'最小',abs:'绝对值'}[op];
+    const a=showRule(x,vars),b=y?showRule(y,vars):'';
+    return fn?fn+'('+a+(b?', '+b:'')+')':'('+a+' '+op+' '+b+')';
+  }
+  function objectiveFunction(plan,t){
+    const {vars,name,domains,method}=plan,table=plan.cells?Int32Array.from(plan.cells):null;
+    const direct=plan.rule?evaluateRule(plan.rule):null;
+    const invoke=args=>{
+      const k=goalIndex(domains,vars,args,t);
+      if(direct)return direct(args)||0;
+      if(method==='table')return table[k];
+      let l=0,h=table.length/2-1;
+      while(l<h){const m=(l+h)>>1;if(k<=table[m*2])h=m;else l=m+1;}
+      return table[2*l+1];
+    };
+    return new Fn(name,{params:vars,compiled:(...args)=>invoke(args),invokeGoal:invoke});
+  }
+  function searchRule(g,inputs,outputs,constants){
+    const leaves=g.vars.map((_,i)=>['v',i]);
+    for(const k of [...constants].slice(0,12))leaves.push(['k',k]);
+    const probes=new Set([0,outputs.length-1,Math.floor(outputs.length/2)]),retired=[];
+    let tried=0,rule;
+    function propose(r){
+      if(rule||tried++>=2300)return;
+      const run=evaluateRule(r);
+      for(const i of probes)if(run(inputs[i])!==outputs[i])return;
+      for(let i=0;i<outputs.length;i++)if(run(inputs[i])!==outputs[i]){
+        if(probes.size<48)probes.add(i);
+        if(retired.length<4)retired.push({formula:showRule(r,g.vars),args:inputs[i],actual:run(inputs[i]),expected:outputs[i]});
+        return;
+      }
+      rule=r;
+    }
+    for(const a of leaves)propose(a);
+    for(const x of leaves)for(const y of leaves){
+      if(x[0]==='k'&&y[0]==='k')continue;
+      for(const op of ['+','-','*','/','max','min']){
+        const node=[op,x,y];propose(node);
+        if(op==='/'){propose(['ceil',node]);propose(['floor',node]);}
+        if(op==='-')propose(['abs',node]);
+        if(['-','+','*'].includes(op)){
+          propose(['max',['k',g.output[0]],node]);
+          propose(['min',['k',g.output[1]],node]);
+        }
+      }
+    }
+    return {rule,tried,retired};
+  }
+  // A bounded comparison on the current host. Rotate the order after each
+  // round and measure the same argument trace in each implementation.
+  function measureGoals(pool,inputs,t){
+    const clock=()=>globalThis.performance?.now?.()??Date.now();
+    const check=pool.map(c=>objectiveFunction(c.plan,t).invokeGoal);
+    const times=pool.map(()=>[]);
+    const cycles=Math.ceil(4096/inputs.length),n=cycles*inputs.length;
+    let total;
+    for(let round=0;round<7;round++)for(let ix=0;ix<pool.length;ix++){
+      const k=(round+ix)%pool.length,run=check[k];let sum=0;
+      const before=clock();
+      for(let j=0;j<cycles;j++)for(let i=0;i<inputs.length;i++)sum+=run(inputs[i]);
+      const elapsed=clock()-before;
+      if(total===undefined)total=sum;
+      if(total!==sum)fail(t,'候选的实测输出不一致。');
+      if(round>=2)times[k].push(elapsed);
+    }
+    pool.forEach((c,i)=>{
+      const ms=times[i].sort((a,b)=>a-b)[2];c.summary.ns=ms>0?Math.round(ms*1e6/n):null;c.summary.batch=n;
+    });
+  }
+  function compileGoal(g){
+    const {vars,name,output,domains,t,budget,prefer}=g,signature=goalFingerprint(g);
+    function bind(plan,summary){
+      return ast('bind',t,{name,mutable:false,goal:{...summary,signature,line:t.line},
+        val:ast('fn',t,{params:vars,name,block:false,body:ast('objective',t,{plan})})});
+    }
+    if(planCache.has(signature)){
+      const [p,s]=JSON.parse(planCache.get(signature));return bind(p,s);
+    }
+    let count=0,uses=false;
+    const constants=new Set([0,1]);
+    function check(n){
+      if(++count>80)syntax(t,'请缩短目标表达式。');
+      if(n.op==='id'&&[...vars,'结果'].includes(n.name)){if(n.name==='结果')uses=true;return;}
+      if(n.op==='literal'&&Number.isSafeInteger(n.v)){constants.add(n.v);return;}
+      if(n.op==='unary'&&['-','+','!'].includes(n.sign))return check(n.x);
+      if(n.op==='bin'&&['+','-','*','/','%','>','>=','<','<=','==','!=','&&','||'].includes(n.sign)){check(n.x);check(n.y);return;}
+      syntax(n.t,'目标只能用参数、结果、整数常量、算术、比较和逻辑运算。');
+    }
+    check(g.predicate);
+    if(!uses)syntax(t,'目标需要约束「结果」。');
+    const space=domainSize(g)*(output[1]-output[0]+1);
+    if(domainSize(g)>4096||space>131072||count*space>1800000)
+      syntax(t,'目标过大，请缩小范围。输入最多 4096 组，搜索上限 131072 次，表达式计算量也有上限。');
+    const checker=synthesis.slice({body:[],cases:[],laws:[]}),inputs=[],outputs=[],row=[];
+    let checks=0;
+    function sweep(i){
+      if(i<domains.length){
+        for(let v=domains[i][0];v<=domains[i][1];v++){row[i]=v;sweep(i+1);}return;
+      }
+      const [lo,hi]=output;
+      for(let value=g.min?lo:hi;g.min?value<=hi:value>=lo;value+=g.min?1:-1){
+        checks++;
+        if(checker.predicate(vars,row,value,g.predicate)){
+          inputs.push(row.slice());outputs.push(value);return;
+        }
+      }
+      fail(t,ica.invoke(name,row)+' 在 '+lo+'..'+hi+' 内无解。','调整目标或扩大候选结果范围。');
+    }
+    sweep(0);
+    const grouped=[];
+    for(let i=0;i<outputs.length;i++)if(i===outputs.length-1||outputs[i+1]!==outputs[i])grouped.push(i,outputs[i]);
+    const meta={name,vars,domains},pool=[],{rule,tried,retired}=searchRule(g,inputs,outputs,constants);
+    function candidate(method,title,cells,formula,cost){
+      const plan={...meta,method,cells,rule:formula};
+      const fn=objectiveFunction(plan,t);
+      let passed=0;
+      for(let i=0;i<inputs.length;i++)if(fn.invokeGoal(inputs[i])===outputs[i])passed++;
+      const bytes=cells?cells.length*4:0;
+      pool.push({plan,summary:{method,title,bytes,cost,passed,feasible:passed===inputs.length&&bytes<=budget}});
+    }
+    if(rule){
+      const cost=n=>['k','v'].includes(n[0])?0:1+cost(n[1])+(n[2]?cost(n[2]):0);
+      candidate('formula',showRule(rule,vars),null,rule,cost(rule));
+    }
+    candidate('table','直接查表',outputs,null,1);
+    candidate('runs','分段二分查找',grouped,null,1+Math.ceil(Math.log2(grouped.length/2)));
+    const feasible=pool.filter(a=>a.summary.feasible);
+    if(!feasible.length)fail(t,'已求解，但候选实现超过查表预算。最少需要 '+Math.min(...pool.map(p=>p.summary.bytes))+' 字节。','提高预算或缩小输入范围。');
+    measureGoals(feasible,inputs,t);
+    const timed=feasible.every(t=>t.summary.ns>0);
+    const ranked=feasible.sort(({summary:a},{summary:b})=>prefer==='速度'?
+      (timed?a.ns-b.ns:a.cost-b.cost)||a.bytes-b.bytes:a.bytes-b.bytes||a.cost-b.cost);
+    const best=ranked[0],summary={...meta,timed,output,budget,prefer,min:g.min,count:inputs.length,checks,tried,retired,method:best.plan.method,
+      title:best.summary.title,plans:pool.map(x=>x.summary),head:inputs.slice(0,4).map((args,i)=>({args,value:outputs[i]}))};
+    if(planCache.size>=16)planCache.delete(planCache.keys().next().value);
+    planCache.set(signature,JSON.stringify([best.plan,summary]));
+    return bind(best.plan,summary);
+  }
+  function prepareGoals(nodes){
+    const raw=nodes.filter(n=>n.op==='solve');
+    if(raw.length>8||raw.reduce((s,g)=>s+domainSize(g)*(1+g.output[1]-g.output[0]),0)>262144)
+      syntax(raw.at(-1).t,'项目目标过多，请将目标数限制在 8 个以内、搜索量限制在 262144 次以内。');
+    return nodes.map(t=>t.op==='solve'?compileGoal(t):t);
+  }
+  /* --- END OBJECTIVE --- */
   /* --- CONTRACTS --- */
   // Bounded universal checks. Ranges are inclusive. Predicates bind only the
   // parameters of the tested pure function and its result, in an isolated VM.
@@ -1224,6 +1444,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
         const vars=new Set(b.val.params);
         function walk(e){
           switch(e.op){
+            case 'objective':return;
             case 'literal':if(typeof e.v==='number')return;break;
             case 'id':if(vars.has(e.name))return;
               if(e.name==='待补')issue(e.t,'「'+name+'」尚未补全。','点击推演，或自己补上函数体。');
@@ -1615,6 +1836,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       return 'H.bin('+jsonCode(op)+','+a+','+b+','+t+',V)';
     }
     fn(fn){
+      if(fn.body?.op==='objective')return 'H.objective('+jsonCode(fn.body.plan)+','+this.at(fn.t)+')';
       if(fn.action)this.skip('动作事务');
       this.fnDepth++;
       const old=this.locals;this.locals=new Map(old);
@@ -1714,6 +1936,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
   }
   const isNumPair=(a,b)=>typeof a==='number'&&typeof b==='number';
   const fastHelpers={
+    objective:objectiveFunction,
     bin:binary,truth,pos:(line,col)=>({line,col}),q:(n,d,u)=>new Q(n,d,u),
     fn:(name,params,compiled)=>new Fn(name,{params,compiled}),
     bind(vm,name,value,mut,t){vm.main.define(name,value,t,mut);return vm.main.vars.get(name);},
@@ -1756,7 +1979,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     eq:equals,ne:(a,b)=>!equals(a,b)
   };
   function artifact(p,code,factory){
-    return {body:[],surfaces:p.surfaces.map(s=>({name:s.name,kind:s.kind,body:[]})),rules:[],frame:p.frame?{body:[]}:null,
+    return {fps:p.fps,goals:p.goals,body:[],surfaces:p.surfaces.map(s=>({name:s.name,kind:s.kind,body:[]})),rules:[],frame:p.frame?{body:[]}:null,
       backend:'js',code,factory};
   }
   let lastTemplate;
@@ -1770,7 +1993,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       const start=lines[t.line-1]+t.col-1;
       return {start,end:start+t.end-t.start,line:t.line};
     });
-    return {src,body,maker,sites,positions,numbers:writer.numbers,surfaces:program.surfaces.map(s=>({name:s.name,kind:s.kind})),frame:!!program.frame};
+    return {fps:program.fps,goals:program.goals,src,body,maker,sites,positions,numbers:writer.numbers,surfaces:program.surfaces.map(s=>({name:s.name,kind:s.kind})),frame:!!program.frame};
   }
   function fromTemplate(t,incremental){
     const result=artifact(t,null,t.maker(t.numbers,t.positions));
@@ -1814,7 +2037,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     if(template)p=fromTemplate(template,true);
     else{
       p=parse(src,cached);
-      const checked=p.cases.length>0||p.laws.length>0||!!p.pending;
+      const checked=p.goals?.length>0||!!p.fps||p.cases.length>0||p.laws.length>0||!!p.pending;
       if(checked)ica.assertProgram(p);
       try{
         template=makeTemplate(p,src);
@@ -1834,7 +2057,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
   }
   function factorySource(program){
     if(!program.factory)return null;
-    return '{body:[],surfaces:'+jsonCode(program.surfaces)+',rules:[],frame:'+jsonCode(program.frame)+',backend:"js",factory:('+program.code+')}';
+    return '{fps:'+(program.fps||0)+',body:[],surfaces:'+jsonCode(program.surfaces)+',rules:[],frame:'+jsonCode(program.frame)+',backend:"js",factory:('+program.code+')}';
   }
   /* --- END EMITTER --- */
   function run(src,options){return new Runtime(typeof src==='string'?(options?.backend==='interpreter'?parse(src):compile(src)):src,options);}
@@ -2000,7 +2223,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       // Rejected hypotheses are saved as failures of these experiments. They never
       // become executed project versions and are reconsidered on a new observation.
       append('EXPERIMENT',facts.length?'runtime':'analyzer',{results,decision,impact:present.impact,unknown:true,
-        failures:plan.rejected.slice(0,16),input:r.data,reason:plan.reason||''},
+        question:plan.question,audit:plan.audit,failures:plan.rejected.slice(0,16),input:r.data,reason:plan.reason||''},
         {weights,folds:[...marks.values()],failed:actor.failed+facts.filter(t=>!t.ok).length},'记录可复现的实验，不改变当前源码');
     }
     function goal(g){
@@ -2020,7 +2243,10 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       return append(type,'author+runtime',{snapshot,beforeSnapshot:before,proof,revisionOf:past?.id||null},
         {accepted:actor.accepted+1,obligations},why);
     }
-    return {focus,open,record,goal,relock,submit,get actor(){return clone(actor);},get past(){return past;},
+    function answer(question,value,sample,scope){
+      append('ANSWERED','author',{question,value,sample,scope,experiment:actor.last}, {},'作者确认 '+sample+'，保留原始分歧以供复查');
+    }
+    return {focus,open,record,goal,relock,submit,answer,get actor(){return clone(actor);},get past(){return past;},
       get records(){return records.slice();},get fields(){return clone({past:past?.id||null,present,future,actor,reality:records.filter(r=>r.type==='EXPERIMENT').at(-1)?.results||[]});}};
   }
   /* --- END COGNITION --- */
@@ -2062,10 +2288,12 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       let p;
       try{p=parse(src);}catch(e){note(e,e.message,e.kind);return report;}
       report.ast=p;
+      report.goals=p.goals||[];report.fps=p.fps;
+      for(const g of report.goals){report.passed+=g.count;report.total+=g.count;}
       const globals=new Map(),constants=new Map(),builtins=builtinNames();
       function make(id,kind,b){
         const loc=at(b.t);
-        const n={id,kind,...loc,reads:[],writes:[],calls:[],fingerprint:JSON.stringify(b,(k,v)=>k==='t'?undefined:v)};
+        const n={id,kind,...loc,reads:[],writes:[],calls:[],fingerprint:b.goal?.signature||JSON.stringify(b,(k,v)=>k==='t'?undefined:v)};
         nodes.push(n);return n;
       }
       const declared=new Map();
@@ -2073,7 +2301,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
         if(b.op!=='bind'&&b.op!=='param')continue;
         if(globals.has(b.name))note(b.t,'「'+b.name+'」重复声明，第一次在 '+at(globals.get(b.name).t).file+'。');
         globals.set(b.name,b);
-        const kind=b.memory?'记忆':b.op==='param'?'参数':b.val.op==='fn'?(b.val.action?'动作':'函数'):'变量';
+        const kind=b.goal?'目标':b.memory?'记忆':b.op==='param'?'参数':b.val.op==='fn'?(b.val.action?'动作':'函数'):'变量';
         declared.set(b,make(b.name,kind,b));
         if(!b.mutable&&b.op==='bind'&&b.val.op==='literal')constants.set(b.name,b.val.v);
         if(synthesis.isHole(b))pending.push(b.name);
@@ -2209,7 +2437,215 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       const line=r.src.split('\n')[span.line-1];
       return {line:span.line,text:line.slice(0,column)+expr+line.slice(column+span.old.length)};
     }
-    function spec(r){
+    // Frozen observable behavior for an existing Python or JS callable. No
+    // source from that other project needs to be pasted here or run here.
+    function snapshots(input){
+      const r=diagnose(input);
+      if(!r.ok)throw Error('先修复源文件中的问题。');
+      const tags=new Map();
+      const add=(name,args)=>{
+        if(!tags.has(name))tags.set(name,new Map());
+        tags.get(name).set(key(args),args);
+      };
+      for(const g of [...r.ast.laws,...r.ast.goals]){
+        const d=g.domains||g.args;
+        const visit=(i,params)=>{
+          if(i===d.length)return add(g.name,params);
+          for(let j=d[i][0];j<=d[i][1];j++)visit(i+1,[...params,j]);
+        };
+        visit(0,[]);
+      }
+      for(const s of synthesis.facts(r.ast))add(s.name,s.args);
+      const model=synthesis.slice({...r.ast,cases:[...r.ast.cases,...r.ast.goals.map(g=>({name:g.name,args:g.vars,t:{line:g.line}}))]});
+      return [...tags].map(([name,points])=>({name,params:model.source.get(name).val.params,
+        rows:[...points.values()].map(args=>[args,model.call(name,args)])}));
+    }
+    function portable(spec,lang){
+      if(!Array.isArray(spec?.rows)||!spec.rows.length)throw Error('缺少数值行为记录。');
+      const rows=key(spec.rows);
+      if(lang==='py')return [
+        '# -*- coding: utf-8 -*-',
+        '# Frozen reference values from Xingliu. Run in your project or import verify.',
+        '# python check_xingliu.py module_name function_name',
+        'import math',
+        'CASES = '+rows,
+        '',
+        'def verify(function):',
+        '    failures = []',
+        '    for args, expected in CASES:',
+        '        try:',
+        '            got = function(*args)',
+        '            if type(got) not in (int, float) or not math.isclose(got, expected, rel_tol=0, abs_tol=1e-9):',
+        '                failures.append((args, expected, got))',
+        '        except Exception as error:',
+        '            failures.append((args, expected, str(error)))',
+        '    if failures:',
+        '        raise AssertionError(f"{len(failures)}/{len(CASES)} mismatches (input, expected, actual): {failures[:5]}")',
+        '    return len(CASES)',
+        '',
+        'if __name__ == "__main__":',
+        '    import importlib, sys',
+        '    if len(sys.argv) != 3:',
+        '        raise SystemExit("Usage: python check_xingliu.py module_name function_name")',
+        '    print("PASS", verify(getattr(importlib.import_module(sys.argv[1]), sys.argv[2])))',''
+      ].join('\n');
+      if(lang==='js')return [
+        '// Frozen reference values from Xingliu. Import verify or run in Node.',
+        '// node check_xingliu.mjs ./module.mjs functionName',
+        'const cases = '+rows+';',
+        'export function verify(fn) {',
+        '  const failures = [];',
+        '  for (const [input, expected] of cases) {',
+        '    try {',
+        '      const actual = fn(...input);',
+        '      if (!Number.isFinite(actual) || Math.abs(actual - expected) > 1e-9) failures.push({ input, expected, actual: String(actual) });',
+        '    } catch (error) { failures.push({ input, expected, error: String(error) }); }',
+        '  }',
+        '  if (failures.length) throw Error(failures.length + "/" + cases.length + " mismatches: " + JSON.stringify(failures.slice(0, 5)));',
+        '  return cases.length;',
+        '}',
+        'if (typeof process !== "undefined" && process.versions?.node && process.argv[1]) {',
+        '  const { pathToFileURL } = await import("node:url");',
+        '  if (import.meta.url === pathToFileURL(process.argv[1]).href) {',
+        '    if (process.argv.length !== 4) throw Error("Usage: node check_xingliu.mjs ./module.mjs functionName");',
+        '    const module = await import(pathToFileURL(process.argv[2]).href);',
+        '    console.log("PASS", verify(module[process.argv[3]]));',
+        '  }',
+        '}',''
+      ].join('\n');
+      if(lang==='json')return JSON.stringify(spec,null,2)+'\n';
+      throw Error('选择 py、js 或 json。');
+    }
+
+    // Find two implementations satisfying the same finite observations. A
+    // disagreement is a question, not a proof that either result is wrong.
+    function casesToProbe(rows,b,r){
+      const domains=r.ast.laws.filter(t=>t.name===b.name).map(l=>l.args);
+      if(!domains.length)return {domain:null,points:synthesis.points(rows,b.val.params.length).filter(v=>v.every(Number.isSafeInteger)).slice(0,160)};
+      const all=new Map();
+      for(const d of domains){
+        const v=[];
+        function add(i){
+          if(i===d.length){all.set(key(v),v.slice());return;}
+          for(let n=d[i][0];n<=d[i][1];n++){v[i]=n;add(i+1);}
+        }
+        add(0);
+      }
+      return {domain:domains.length===1?domains[0]:null,points:[...all.values()]};
+    }
+    function priorFormula(p,b){
+      if(!p)return;
+      try{
+        const old=link(p).src,prev=parse(old).body.find(d=>d.op==='bind'&&d.name===b.name&&d.val.op==='fn'&&key(d.val.params)===key(b.val.params));
+        if(prev&&!synthesis.isHole(prev))return synthesis.rangeFor(old,prev).old;
+      }catch{}
+    }
+    function simplify(b){
+      // Delete a subtree even in formulas absent from the enumerator.
+      const parts=new Set(),params=b.val.params;
+      function code(n,omit){
+        if(n===omit[0])return code(omit[1],[]);
+        if(n.op==='literal')return String(n.v);
+        if(n.op==='id')return n.name;
+        if(n.op==='call')return n.fn.name+'('+n.args.map(x=>code(x,omit)).join(', ')+')';
+        if(n.op==='unary')return n.sign+'('+code(n.x,omit)+')';
+        if(n.op==='bin')return '('+code(n.x,omit)+' '+n.sign+' '+code(n.y,omit)+')';
+        throw Error();
+      }
+      function walk(n){
+        if(parts.size>=18)return;
+        if(n.op==='bin'){
+          for(const child of [n.x,n.y])if(child.op!=='literal')parts.add(code(b.val.body,[n,child]));
+          walk(n.x);walk(n.y);
+        }
+        if(n.op==='call')n.args.forEach(walk);
+      }
+      try{walk(b.val.body);}catch{}
+      return [...parts];
+    }
+    function structure(s){
+      const expr=new Parser(lex(s));const node=expr.expr();expr.need('eof');
+      return JSON.stringify(node,(k,v)=>k==='t'?undefined:v);
+    }
+    function proposals(b,rows,old){
+      const prev=priorFormula(old,b),seen=new Set(),out=[];
+      for(const s of [prev,...synthesis.grammar(b.val.params,rows),...simplify(b)].filter(Boolean)){
+        try{
+          if(s===prev)synthesis.slice(parse('函数 '+b.name+'('+b.val.params.join(', ')+') = '+s+'\n样例 '+b.name+'('+rows[0].args.join(', ')+') => 0'));
+          const id=structure(s);
+          if(!seen.has(id)){seen.add(id);out.push(s);}
+        }catch{}
+      }
+      return out;
+    }
+    function audit(r,old){
+      const report={checked:0,compared:0,skipped:0,coverage:[],finding:null};
+      if(!r.ok||!r.ast.cases.length)return report;
+      const facts=synthesis.facts(r.ast);
+      const clean=synthesis.slice(r.ast);
+      let attempts=0,work=0;
+      const bound=()=>attempts>=36||work>=48000;
+      for(const [name,b] of clean.source){
+        const rows=facts.filter(d=>d.name===name);
+        if(rows.length<2||b.val?.op!=='fn'||b.val.body.op==='objective')continue;
+        if(report.checked>=6||bound()){report.skipped++;continue;}
+        let current;
+        try{current=synthesis.rangeFor(r.src,b).old;}catch{report.skipped++;continue;}
+        const {domain,points}=casesToProbe(rows,b,r);
+        if(!points.length)continue;
+        report.checked++;
+        const evaluate=(m,v)=>{try{return m.call(name,v);}catch{return null;}};
+        const original=points.map(v=>evaluate(clean,v));
+        const model=synthesis.slice(r.ast),alternates=[],names=b.val.params;
+        const currentNorm=structure(current);
+        let matching=0;
+        for(const expr of proposals(b,rows,old)){
+          if(bound()||alternates.length>=5){report.skipped++;break;}
+          if(structure(expr)===currentNorm)continue;
+          if([...expr.matchAll(/([\p{L}_][\p{L}\d_]*)\s*\(/gu)].some(m=>names.includes(m[1])||model.source.has(m[1])))continue;
+          try{
+            model.replace(name,expr);
+            if(model.run(facts,true).some(t=>!t.ok))continue;
+            attempts++;work+=points.length;
+            const next=points.map(v=>evaluate(model,v));
+            const differs=next.map((v,i)=>v!==null&&original[i]!==null&&Math.abs(original[i]-v)>1e-9);
+            if(!differs.some(Boolean))continue;
+            if(alternates.some(c=>JSON.stringify(c.outputs)===JSON.stringify(next)))continue;
+            const variant=rewrite(r,[changeFormula(r,b,expr)]);
+            const verified=test(variant.candidate);
+            if(!verified.r.ok)continue;
+            matching++;
+            alternates.push({expr,outputs:next,differs,from:expr===priorFormula(old,b)?'历史版本':'规则搜索'});
+          }catch{}
+        }
+        report.coverage.push({name,inputs:points.length,alternatives:matching});
+        if(!alternates.length)continue;
+        report.compared+=alternates.length;
+        const diffs=[],traces=[{expr:current,outputs:original},...alternates];
+        let best=null;
+        for(let i=0;i<points.length;i++){
+          const output=traces.map(t=>t.outputs[i]);
+          if(output.some(n=>n==null))continue;
+          const distinct=new Set(output);if(distinct.size<2)continue;
+          const args=points[i],cost=args.reduce((s,n)=>s+Math.abs(n),0);
+          const gain=1-[...distinct].reduce((sum,n)=>sum+output.filter(z=>n===z).length**2,0)/output.length**2;
+          const score=gain/(1+cost*.001);
+          const pair={args,before:original[i],other:output.find(n=>n!==original[i]),at:i};
+          diffs.push(pair);
+          if(!best||score>best.score)best={score,gain,args,index:i,output};
+        }
+        if(!best)continue;
+        const choices=[...new Set(best.output)].map(value=>({value,exprs:traces.filter(t=>t.outputs[best.index]===value).map(t=>t.expr)}));
+        const score=best.score*Math.log2(2+diffs.length);
+        if(!report.finding||score>report.finding.score)report.finding={score,domain,name,parameters:names,
+          current,alternatives:alternates.map(a=>({expr:a.expr,from:a.from})),total:points.length,disagreements:diffs.length,
+          examples:diffs.slice(0,5),pairs:domain&&points.length<=1024&&alternates.length===1?diffs.map(t=>[t.at,t.before,t.other]):null,mask:domain&&domain.length<=2?points.map((a,i)=>alternates.some(t=>t.differs[i])?'1':'0').join(''):null,
+          question:{name,args:best.args,choices,gain:best.gain,probe:true}};
+      }
+      return report;
+    }
+
+    function spec(r,previous){
       const p=r.ast,result={targets:[],branches:[],rejected:[],unknown:true,question:null,exhausted:false};
       if(!p)return result;
       const facts=synthesis.facts(p),targets=r.pending.slice();
@@ -2232,7 +2668,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
         result.targets.push(b.name);
         if(rows.length<2){result.reason='请给「'+b.name+'」至少两个不同输入的样例。';return result;}
         const options=[];
-        for(const expr of synthesis.grammar(params,rows)){
+        for(const expr of proposals(b,rows,previous)){
           if([...expr.matchAll(/([\p{L}_][\p{L}\d_]*)\s*\(/gu)].some(m=>params.includes(m[1])||model.source.has(m[1])))continue;
           try{
             model.replace(b.name,expr);
@@ -2346,14 +2782,14 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       }
       return entries;
     }
-    function imagine(input){
+    function imagine(input,previous){
       const r=diagnose(input);
       const unknown={id:'?',state:'PENDING_REALITY',hypothesis:'当前搜索范围之外仍可能有其它实现。',action:'补充边界或场景后重新推演'};
       let plan={branches:[],rejected:[],unknown:true,openAlternative:unknown,targets:[]};
       try{
         if(!r.ast)return {...plan,reason:'请先解决语法问题。'};
         if(r.ok)plan.branches=strategies(r);
-        else plan=spec(r);
+        else plan=spec(r,previous);
       }catch(e){plan.reason=e.message;}
       if(!plan.branches.length&&!plan.reason)plan.reason='当前约束下没有找出可验证的候选，请检查反例或补充样例。';
       plan.openAlternative=unknown;
@@ -2516,6 +2952,10 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     }
     function evidence(r,measured){
       const unique=new Map();
+      for(const g of r.goals||[]){
+        const loc=r.at({line:g.line});
+        unique.set(g.signature,{spec:g.signature,kind:'目标',file:loc.file,line:loc.line,scope:g.count,source:'author'});
+      }
       for(const t of r.tests){
         const loc=r.at({line:t.line});
         const data=t.law?JSON.stringify(r.ast.laws.find(l=>l.t.line===t.line),(k,v)=>k==='t'?undefined:v):key([t.name,t.args,t.expected]);
@@ -2539,7 +2979,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
         draft=key(r.data);last=r;active=null;
         const old=ledger.past?.snapshot;
         const invalid=!!old&&draft!==key(old);
-        return {ok:r.ok,issues:r.issues,nodes:r.nodes.map(({fingerprint,...n})=>n),edges:r.edges,tests:r.tests,
+        return {ok:r.ok,issues:r.issues,goals:r.goals||[],fps:r.fps,nodes:r.nodes.map(({fingerprint,...n})=>n),edges:r.edges,tests:r.tests,
           targets:r.pending,passed:r.passed,total:r.total,changes,top,invalid,previous:ledger.past?.id||null,
           obligations:ledger.actor.obligations};
       };
@@ -2547,7 +2987,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
         const initial=now(),observed=look(input),r=last;
         ledger.goal(goal);
         if(observed.invalid)ledger.relock(r,observed.changes);
-        const plan=imagine(r.data),order=ledger.open(plan,r);
+        const plan=imagine(r.data,ledger.past?.snapshot),order=ledger.open(plan,r);
         const orderWithControl=plan.branches.some(b=>b.mode==='baseline')?uniq(['F1',...order]):order;
         let control=null;
         const start=now(),limit=opts.limit??6500;
@@ -2575,14 +3015,34 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
           }catch(e){b.reason=e.message;b.state='CONFLICTED';b.ok=false;b.counterexample=e.message;}
         }
         questionAfterExperiments(r,plan);
-        const decision=choose(plan,goal);
+        let decision=choose(plan,goal);
+        if(!plan.exhausted&&plan.branches.some(t=>t.ok&&t.mode==='baseline')){
+          plan.audit=audit(r,ledger.past?.snapshot);
+          if(plan.audit.finding){
+            plan.question=plan.audit.finding.question;
+            decision={op:'QUESTION',why:'当前检查全部通过，但另一种算法也符合规则。请确认一个能区分它们的结果。'};
+          }
+        }
         ledger.record(plan,r,decision);
         const operations=['REMEMBER','IMAGINE',...(measured?['EXPERIMENT','COMPARE']:[]),decision.op];
         const answer={observed,plan,decision,operations,order:orderWithControl,goal,elapsed:now()-initial,actor:ledger.actor};
         active=copy(answer);return copy(answer);
       }
+      function answer(input,answer){
+        if(!active||draft!==key(project(input)))throw Error('草稿已改变，请重新推演。');
+        const q=active.plan.question;
+        if(!q||active.decision.op!=='QUESTION'||!Number.isFinite(answer)||Math.abs(answer)>1e12)throw Error('需要有效的数值答案。');
+        const work=project(input),fileIndex=active.observed.nodes.find(n=>n.id===q.name).fileIndex;
+        const f=work.files[fileIndex],sample='样例 '+ica.invoke(q.name,q.args)+' => '+answer;
+        f.src=f.src.trimEnd()+'\n'+sample;
+        const ast=parse(link(work).src);synthesis.facts(ast);
+        ledger.answer(q,answer,sample,active.plan.audit?.finding?.disagreements||null);
+        active=null;
+        return {fileIndex,project:work,sample};
+      }
       function commit(input,id,reason=''){
         if(!active||draft!==key(project(input)))throw Error('项目或验收条件已变化，请重新推演。');
+        if(active.plan.audit?.finding)throw Error('发现尚未解决的行为分歧，请先回答或补充规则。');
         const b=active.plan.branches.find(b=>b.id===id);
         if(!b?.ok||b.state!=='VERIFIED'||active.plan.exhausted)throw Error('方案尚未通过复验。');
         if(b.mode==='formula'&&active.decision.op!=='ANSWER')throw Error('请先解决有歧义的样例。');
@@ -2607,9 +3067,9 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
         active=null;last=trial.r;draft=key(work);
         return {id:event.id,project:work,restoredFrom:id};
       }
-      return {look,study,commit,restore,history:()=>copy(ledger.records),fields:()=>ledger.fields};
+      return {look,study,answer,commit,restore,history:()=>copy(ledger.records),fields:()=>ledger.fields};
     }
-    return Object.freeze({policyVector,policyPredict,project,link,diagnose,impact,imagine,test,session,playback,executable,benchmark,witnesses,choose});
+    return Object.freeze({snapshots,portable,audit,policyVector,policyPredict,project,link,diagnose,impact,imagine,test,session,playback,executable,benchmark,witnesses,choose});
   })();
   /* --- END STUDIO --- */
   return {version:VERSION,ica,studio,parse,storageIdentity,compile,factorySource,run,Runtime,XingError,display,highlight:src=>lex(src,1,1,0,true),unitNames:Object.keys(units)};
@@ -2620,8 +3080,13 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
   'use strict';
   function renderer(canvas){
     const c=canvas.getContext('2d',{alpha:false});
-    canvas.width=1440;canvas.height=960;
-    c.scale(2,2);c.lineCap='round';c.lineJoin='round';
+    let factor;
+    function resize(ratio){
+      if(factor===ratio)return;
+      factor=ratio;canvas.width=Math.round(720*ratio);canvas.height=Math.round(480*ratio);
+      c.scale(ratio,ratio);c.lineCap='round';c.lineJoin='round';
+    }
+    resize(2);
     const methods={
       background(color){c.fillStyle=color;c.fillRect(0,0,720,480);},
       gradient(a,b){
@@ -2660,9 +3125,30 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       polygon(points,color){c.beginPath();for(const [x,y] of points)c.lineTo(x,y);c.closePath();c.fillStyle=color;c.fill();},
       path(points,color,w=1){if(!w)return;c.beginPath();for(const [x,y] of points)c.lineTo(x,y);c.strokeStyle=color;c.lineWidth=w;c.stroke();}
     };
-    return {emit:(name,values)=>methods[name](...values),clear:()=>methods.background('#0b1020')};
+    return {resize,emit:(name,values)=>methods[name](...values),clear:()=>methods.background('#0b1020')};
   }
 
+  // Only the backing pixel buffer is resized. The logical coordinate system,
+  // simulation state, input semantics and replay stream never depend on quality.
+  function adaptive(target){
+    const levels=[.75,1,1.5,2];
+    let index=3,seconds=0,n=0,miss=0,spare=0,fps=null,switches=0;
+    const report=()=>({target,fps,scale:levels[index],switches});
+    function observe(dt){
+      if(!target)return null;
+      if(!(dt>0)||dt>.25){n=seconds=miss=spare=0;return report();}
+      seconds+=dt;n++;
+      if(n>=24){
+        fps=Math.round(n/seconds*10)/10;seconds=n=0;
+        miss=fps<target*.88?miss+1:0;
+        spare=fps>=target*.98?spare+1:0;
+        const next=miss>=2?Math.max(0,index-1):spare>=4?Math.min(levels.length-1,index+1):index;
+        if(next!==index){index=next;switches++;miss=spare=0;}
+      }
+      return report();
+    }
+    return {observe,report};
+  }
   function stage(canvas,update,onError) {
     let options={},rev=0,storageOK=true;
     const temporary=new Map(),protectedKeys=new Set();
@@ -2699,6 +3185,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     const pointer={x:360,y:240,down:false,tap:false};
     const keys=new Set();let tick=0,vm=null,prev=0,playing=false,lastUI=0;
     const draw=renderer(canvas);pointer.keys=keys;
+    let quality=null;
     let audio=null,voices=0;
     function unlock(){
       try{
@@ -2740,7 +3227,12 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     function pause(){playing=false;cancelAnimationFrame(tick);prev=0;pointer.tap=false;}
     function next(now) {
       if(!playing)return;
-      let dt=prev?(now-prev)*.001:1/60;prev=now;dt=Math.min(.08,dt);
+      let dt=prev?(now-prev)*.001:1/60;
+      if(quality){
+        vm.performance=quality.observe(prev?dt:0);
+        draw.resize(vm.performance.scale);
+      }
+      prev=now;dt=Math.min(.08,dt);
       pointer.x=Math.max(0,Math.min(720,pointer.x+dt*540*(keys.has('ArrowRight')-keys.has('ArrowLeft'))));
       pointer.y=Math.max(0,Math.min(480,pointer.y+dt*540*(keys.has('ArrowDown')-keys.has('ArrowUp'))));
       try{vm.frame(dt,pointer);save();pointer.tap=false;
@@ -2770,7 +3262,10 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       }
       pointer.down=false;pointer.x=360;pointer.y=240;keys.clear();
       try{
+        draw.resize(2);
         vm=Xingliu.run(src,{draw,tone,params,state,view:opts.view,history:opts.history||0});
+        quality=vm.program.fps?adaptive(vm.program.fps):null;
+        vm.performance=quality?.report();
         if(vm.animated)vm.frame(0,pointer);
         // Copy only after the runtime accepted the state. Never remove the old key.
         if(migrate)rev=-1;
@@ -2780,7 +3275,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     document.addEventListener('visibilitychange',()=>{prev=0;keys.clear();pointer.down=false;});
     return {start,pause,play,select,dispatch,sync:save,get storageOK(){return storageOK;},get playing(){return playing;},get vm(){return vm;}};
   }
-  root.XingHost={stage,renderer};
+  root.XingHost={stage,renderer,adaptive};
 })(globalThis);
 </script>
 <script>
@@ -2788,7 +3283,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
   const el=id=>document.getElementById(id);
   const draw=el('sky');
   const stage=XingHost.stage(draw,()=>{},e=>{el('error').textContent=e.message;});
-  const program={body:[],surfaces:[{"name":"星河之心","kind":"game","body":[]}],rules:[],frame:null,backend:"js",factory:((function(K,P){return (function(V,H){"use strict";const x24=V.base.vars.get("正弦");const x26=V.base.vars.get("余弦");const x28=V.base.vars.get("映射");const x30=V.base.vars.get("π");const x32=V.base.vars.get("采样");const x45=V.base.vars.get("光晕");const x46=V.base.vars.get("星芒");const x47=V.base.vars.get("圆");const x48=V.base.vars.get("渐变");const x52=V.base.vars.get("宽");const x54=V.base.vars.get("时间");const x58=V.base.vars.get("色彩");const x67=V.base.vars.get("线");const x72=V.base.vars.get("椭圆");const x82=V.base.vars.get("多边形");const x86=V.base.vars.get("折线");const x135=V.base.vars.get("点击");const x136=V.base.vars.get("最大");const x137=V.base.vars.get("间隔");const x141=V.base.vars.get("按下");const x142=V.base.vars.get("限制");const x143=V.base.vars.get("指针X");const x144=V.base.vars.get("指针Y");const x145=V.base.vars.get("最小");let x0,x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22;V.cost(1,P[0]);x0=H.bind(V,"心率",H.param(V,"心率",K[0],K[1],K[2],1,P[0]),false,P[0]);V.cost(1,P[1]);x1=H.bind(V,"色相",H.param(V,"色相",K[3],K[4],K[5],1,P[1]),false,P[1]);V.cost(1,P[2]);x2=H.bind(V,"心横",H.fn("心横",["t"],(x23)=>{return H.mul(K[6],H.bin("^",V.call(x24.value,[x23],P[25]),K[7],P[24],V),P[23],V);}),false,P[2]);V.cost(1,P[3]);x3=H.bind(V,"心纵",H.fn("心纵",["t"],(x25)=>{return H.sub(H.add(H.add(H.mul(K[8],V.call(x26.value,[H.mul(K[9],x25,P[31],V)],P[30]),P[29],V),H.mul(K[10],V.call(x26.value,[H.mul(K[11],x25,P[34],V)],P[33]),P[32],V),P[28],V),V.call(x26.value,[H.mul(K[12],x25,P[36],V)],P[35]),P[27],V),H.mul(K[13],V.call(x26.value,[x25],P[38]),P[37],V),P[26],V);}),false,P[3]);V.cost(1,P[4]);x4=H.bind(V,"轮廓点",H.fn("轮廓点",["t"],(x27)=>{return [H.mul(V.call(H.read(x2,"心横",P[2]),[x27],P[40]),K[14],P[39],V),H.sub(H.mul(V.call(H.read(x3,"心纵",P[3]),[x27],P[43]),K[15],P[42],V),K[16],P[41],V),x27];}),false,P[4]);V.cost(1,P[5]);x5=H.bind(V,"轮廓",V.call(x28.value,[H.bin("..",K[17],K[18],P[45],V),H.fn("匿名函数",["i"],(x29)=>{return V.call(H.read(x4,"轮廓点",P[4]),[H.div(H.mul(x29,x30.value,P[48],V),K[19],P[47],V)],P[46]);})],P[44]),false,P[5]);V.cost(1,P[6]);x6=H.bind(V,"爆发",K[20],true,P[6]);V.cost(1,P[7]);x7=H.bind(V,"横移",K[21],true,P[7]);V.cost(1,P[8]);x8=H.bind(V,"纵移",K[22],true,P[8]);V.cost(1,P[9]);x9=H.bind(V,"心跳",K[23],true,P[9]);V.cost(1,P[10]);x10=H.bind(V,"星尘点",H.fn("星尘点",["i"],(x31)=>{V.cost(1,P[49]);const x33=H.mul(H.mul(V.call(x32.value,[H.add(x31,K[24],P[53],V)],P[52]),K[25],P[51],V),x30.value,P[50],V);V.cost(1,P[54]);const x34=H.add(x33,H.mul(K[26],V.call(x24.value,[H.mul(K[27],x33,P[58],V)],P[57]),P[56],V),P[55],V);V.cost(1,P[59]);const x35=V.call(x32.value,[H.add(x31,K[28],P[61],V)],P[60]);V.cost(1,P[62]);const x36=H.add(H.sub(K[29],H.mul(K[30],H.bin("^",x35,K[31],P[66],V),P[65],V),P[64],V),H.mul(K[32],H.sub(V.call(x32.value,[H.add(x31,K[33],P[70],V)],P[69]),K[34],P[68],V),P[67],V),P[63],V);V.cost(1,P[71]);const x37=H.mul(H.mul(V.call(x32.value,[H.add(x31,K[35],P[75],V)],P[74]),K[36],P[73],V),x30.value,P[72],V);V.cost(1,P[76]);const x38=V.call(x32.value,[H.add(x31,K[37],P[78],V)],P[77]);V.cost(1,P[79]);const x39=H.mul(H.mul(V.call(H.read(x2,"心横",P[2]),[x34],P[82]),K[38],P[81],V),x36,P[80],V);V.cost(1,P[83]);const x40=H.mul(H.sub(H.mul(V.call(H.read(x3,"心纵",P[3]),[x34],P[87]),K[39],P[86],V),K[40],P[85],V),x36,P[84],V);V.cost(1,P[88]);return [x39,x40,x37,H.mul(V.call(x26.value,[x37],P[90]),K[41],P[89],V),H.mul(V.call(x24.value,[x37],P[92]),K[42],P[91],V),x38,H.add(K[43],H.bin("^",x38,K[44],P[94],V),P[93],V),H.add(K[45],H.mul(K[46],V.call(x32.value,[H.add(x31,K[47],P[98],V)],P[97]),P[96],V),P[95],V),H.sub(H.mul(K[48],V.call(x32.value,[H.add(x31,K[49],P[102],V)],P[101]),P[100],V),K[50],P[99],V),H.sub(H.mul(K[51],V.call(x32.value,[H.add(x31,K[52],P[106],V)],P[105]),P[104],V),K[53],P[103],V)];return null;}),false,P[10]);V.cost(1,P[11]);x11=H.bind(V,"星尘",V.call(x28.value,[H.bin("..",K[54],K[55],P[108],V),H.read(x10,"星尘点",P[10])],P[107]),false,P[11]);V.cost(1,P[12]);x12=H.bind(V,"点亮",H.fn("点亮",["x","y","r","颜色"],(x41,x42,x43,x44)=>{V.cost(1,P[109]);V.call(x45.value,[x41,x42,H.mul(K[56],x43,P[111],V),x44],P[110]);V.cost(1,P[112]);V.call(x46.value,[x41,x42,x43,"#fff6f6",K[57]],P[113]);V.cost(1,P[115]);V.call(x47.value,[x41,x42,H.mul(x43,K[58],P[117],V),"#ffffff"],P[116]);return null;}),false,P[12]);V.cost(1,P[13]);x13=H.bind(V,"夜空",H.fn("夜空",[],()=>{V.cost(1,P[119]);V.call(x48.value,["#09051c","#070819"],P[120]);V.cost(1,P[123]);V.call(x45.value,[K[59],K[60],K[61],"#90247352"],P[124]);V.cost(1,P[126]);V.call(x45.value,[K[62],K[63],K[64],"#5c267350"],P[127]);V.cost(1,P[129]);V.call(x45.value,[K[65],K[66],K[67],"#8d10432f"],P[130]);V.cost(1,P[132]);V.call(x45.value,[K[68],K[69],K[70],"#4921a62b"],P[133]);V.cost(1,P[135]);V.call(x45.value,[K[71],K[72],K[73],"#1b247d4b"],P[136]);V.cost(1,P[138]);{const x49=H.range(V,K[74],K[75],P[139]);for(let x50=0;x50<x49.size;x50++){const x51=x49.start+x50*x49.step;V.cost(2,P[138]);V.cost(1,P[140]);const x53=H.mul(V.call(x32.value,[H.add(x51,K[76],P[143],V)],P[142]),x52.value,P[141],V);V.cost(1,P[144]);const x55=H.rem(H.add(H.sub(H.mul(V.call(x32.value,[H.add(x51,K[77],P[150],V)],P[149]),K[78],P[148],V),H.mul(x54.value,H.add(K[79],H.mul(V.call(x32.value,[x51],P[154]),K[80],P[153],V),P[152],V),P[151],V),P[147],V),K[81],P[146],V),K[82],P[145],V);V.cost(1,P[155]);const x56=V.call(x32.value,[H.add(x51,K[83],P[157],V)],P[156]);V.cost(1,P[158]);const x57=H.add(K[84],H.mul(K[85],V.call(x24.value,[H.add(H.mul(x54.value,K[86],P[163],V),H.mul(x51,K[87],P[164],V),P[162],V)],P[161]),P[160],V),P[159],V);V.cost(1,P[165]);V.call(x47.value,[x53,x55,H.add(K[88],H.mul(K[89],H.bin("^",x56,K[90],P[169],V),P[168],V),P[167],V),V.call(x58.value,[H.add(K[91],H.mul(K[92],x56,P[172],V),P[171],V),K[93],K[94],x57],P[170])],P[166]);V.cost(1,P[173]);if(H.truth(H.gt(x56,K[95],P[174],V),P[173])){V.cost(1,P[175]);V.call(H.read(x12,"点亮",P[12]),[x53,x55,H.add(K[96],H.mul(x57,K[97],P[178],V),P[177],V),"#ac86ff6a"],P[176]);}}}return null;}),false,P[13]);V.cost(1,P[14]);x14=H.bind(V,"水光",H.fn("水光",["脉冲"],(x59)=>{V.cost(1,P[180]);V.call(x45.value,[K[98],K[99],K[100],"#fa245531"],P[181]);V.cost(1,P[183]);{const x60=H.range(V,K[101],K[102],P[184]);for(let x61=0;x61<x60.size;x61++){const x62=x60.start+x61*x60.step;V.cost(2,P[183]);V.cost(1,P[185]);const x63=V.call(x32.value,[H.add(x62,K[103],P[187],V)],P[186]);V.cost(1,P[188]);const x64=H.add(K[104],H.mul(H.sub(V.call(x32.value,[x62],P[192]),K[105],P[191],V),H.add(K[106],H.mul(K[107],x63,P[194],V),P[193],V),P[190],V),P[189],V);V.cost(1,P[195]);const x65=H.add(H.add(K[108],H.mul(x63,K[109],P[198],V),P[197],V),H.mul(K[110],V.call(x24.value,[H.add(H.mul(x54.value,K[111],P[202],V),x62,P[201],V)],P[200]),P[199],V),P[196],V);V.cost(1,P[203]);const x66=H.mul(H.bin("^",H.sub(K[112],x63,P[206],V),K[113],P[205],V),H.add(K[114],H.mul(K[115],V.call(x32.value,[H.add(x62,K[116],P[210],V)],P[209]),P[208],V),P[207],V),P[204],V);V.cost(1,P[211]);V.call(x67.value,[x64,x65,H.add(x64,H.mul(V.call(x32.value,[H.add(x62,K[117],P[216],V)],P[215]),K[118],P[214],V),P[213],V),x65,V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[119],P[218],V),K[120],K[121],x66],P[217]),H.add(K[122],V.call(x32.value,[H.add(x62,K[123],P[221],V)],P[220]),P[219],V)],P[212]);}}V.cost(1,P[222]);{const x68=H.range(V,K[124],K[125],P[223]);for(let x69=0;x69<x68.size;x69++){const x70=x68.start+x69*x68.step;V.cost(2,P[222]);V.cost(1,P[224]);const x71=H.rem(H.add(H.mul(x54.value,K[126],P[227],V),H.mul(x70,K[127],P[228],V),P[226],V),K[128],P[225],V);V.cost(1,P[229]);V.call(x72.value,[K[129],K[130],H.add(K[131],H.mul(K[132],x71,P[232],V),P[231],V),H.add(K[133],H.mul(K[134],x71,P[234],V),P[233],V),K[135],V.call(x58.value,[H.sub(H.read(x1,"色相",P[1]),K[136],P[236],V),K[137],K[138],H.mul(H.bin("^",H.sub(K[139],x71,P[239],V),K[140],P[238],V),K[141],P[237],V)],P[235]),K[142]],P[230]);}}V.cost(1,P[240]);V.call(x67.value,[K[143],K[144],K[145],K[146],"#ff549249",K[147]],P[241]);V.cost(1,P[243]);V.call(x67.value,[K[148],K[149],K[150],K[151],"#ffd9e285",K[152]],P[244]);V.cost(1,P[246]);V.call(x45.value,[K[153],K[154],H.add(K[155],H.mul(K[156],x59,P[249],V),P[248],V),"#fff2be60"],P[247]);return null;}),false,P[14]);V.cost(1,P[15]);x15=H.bind(V,"流线",H.fn("流线",["点","层","拍"],(x73,x74,x75)=>{V.cost(1,P[251]);const x76=H.get(V,x73,K[157],P[252]);V.cost(1,P[253]);const x77=H.add(H.mul(K[158],V.call(x24.value,[H.add(H.add(H.mul(K[159],x76,P[259],V),H.mul(x54.value,K[160],P[260],V),P[258],V),H.mul(x74,K[161],P[261],V),P[257],V)],P[256]),P[255],V),H.mul(K[162],V.call(x24.value,[H.add(H.sub(H.mul(K[163],x76,P[266],V),H.mul(x54.value,K[164],P[267],V),P[265],V),H.mul(x74,K[165],P[268],V),P[264],V)],P[263]),P[262],V),P[254],V);V.cost(1,P[269]);const x78=H.add(H.sub(K[166],H.mul(x74,K[167],P[272],V),P[271],V),x77,P[270],V);V.cost(1,P[273]);return [H.add(H.add(K[168],H.read(x7,"横移",P[7]),P[275],V),H.mul(H.mul(H.get(V,x73,K[169],P[278]),x75,P[277],V),x78,P[276],V),P[274],V),H.add(H.add(K[170],H.read(x8,"纵移",P[8]),P[280],V),H.mul(H.mul(H.get(V,x73,K[171],P[283]),x75,P[282],V),x78,P[281],V),P[279],V)];return null;}),false,P[15]);V.cost(1,P[16]);x16=H.bind(V,"心光",H.fn("心光",["拍"],(x79)=>{V.cost(1,P[284]);const x81=V.call(x28.value,[H.read(x5,"轮廓",P[5]),H.fn("匿名函数",["p"],(x80)=>{return [H.add(H.add(K[172],H.read(x7,"横移",P[7]),P[287],V),H.mul(H.get(V,x80,K[173],P[289]),x79,P[288],V),P[286],V),H.add(H.add(K[174],H.read(x8,"纵移",P[8]),P[291],V),H.mul(H.get(V,x80,K[175],P[293]),x79,P[292],V),P[290],V)];})],P[285]);V.cost(1,P[294]);V.call(x82.value,[x81,V.call(x58.value,[H.sub(H.read(x1,"色相",P[1]),K[176],P[297],V),K[177],K[178],K[179]],P[296])],P[295]);V.cost(1,P[298]);V.call(x45.value,[H.add(K[180],H.read(x7,"横移",P[7]),P[300],V),H.add(K[181],H.read(x8,"纵移",P[8]),P[301],V),K[182],V.call(x58.value,[H.sub(H.read(x1,"色相",P[1]),K[183],P[303],V),K[184],K[185],K[186]],P[302])],P[299]);V.cost(1,P[304]);V.call(x45.value,[H.add(K[187],H.read(x7,"横移",P[7]),P[306],V),H.add(K[188],H.read(x8,"纵移",P[8]),P[307],V),K[189],V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[190],P[309],V),K[191],K[192],K[193]],P[308])],P[305]);V.cost(1,P[310]);V.call(x45.value,[H.add(K[194],H.read(x7,"横移",P[7]),P[312],V),H.add(K[195],H.read(x8,"纵移",P[8]),P[313],V),K[196],V.call(x58.value,[H.sub(H.read(x1,"色相",P[1]),K[197],P[315],V),K[198],K[199],K[200]],P[314])],P[311]);V.cost(1,P[316]);{const x83=H.seq(V,x81,P[316]);for(let x84=0;x84<x83.length;x84++){const x85=x83[x84];V.cost(2,P[316]);V.cost(1,P[317]);V.call(x45.value,[H.get(V,x85,K[201],P[319]),H.get(V,x85,K[202],P[320]),K[203],V.call(x58.value,[H.read(x1,"色相",P[1]),K[204],K[205],K[206]],P[321])],P[318]);V.cost(1,P[322]);V.call(x45.value,[H.get(V,x85,K[207],P[324]),H.get(V,x85,K[208],P[325]),K[209],V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[210],P[327],V),K[211],K[212],K[213]],P[326])],P[323]);}}V.cost(1,P[328]);V.call(x86.value,[x81,V.call(x58.value,[H.read(x1,"色相",P[1]),K[214],K[215],K[216]],P[330]),K[217]],P[329]);V.cost(1,P[331]);V.call(x86.value,[x81,V.call(x58.value,[H.read(x1,"色相",P[1]),K[218],K[219],K[220]],P[333]),K[221]],P[332]);V.cost(1,P[334]);V.call(x86.value,[x81,"#ffe7c9df",K[222]],P[335]);V.cost(1,P[337]);{const x87=H.range(V,K[223],K[224],P[338]);for(let x88=0;x88<x87.size;x88++){const x89=x87.start+x88*x87.step;V.cost(2,P[337]);V.cost(1,P[339]);const x91=V.call(x28.value,[H.read(x5,"轮廓",P[5]),H.fn("匿名函数",["p"],(x90)=>{return V.call(H.read(x15,"流线",P[15]),[x90,x89,x79],P[341]);})],P[340]);V.cost(1,P[342]);V.call(x86.value,[x91,V.call(x58.value,[H.add(H.sub(H.read(x1,"色相",P[1]),K[225],P[346],V),H.mul(x89,K[226],P[347],V),P[345],V),K[227],H.add(K[228],H.mul(x89,K[229],P[349],V),P[348],V),H.sub(K[230],H.mul(x89,K[231],P[351],V),P[350],V)],P[344]),K[232]],P[343]);}}return null;}),false,P[16]);V.cost(1,P[17]);x17=H.bind(V,"波形",V.call(x28.value,[H.bin("..",K[233],K[234],P[353],V),H.fn("匿名函数",["i"],(x92)=>{return [H.mul(x92,K[235],P[354],V),H.mul(H.sub(x92,K[236],P[356],V),K[237],P[355],V),V.call(x24.value,[H.div(H.mul(x92,x30.value,P[359],V),K[238],P[358],V)],P[357])];})],P[352]),false,P[17]);V.cost(1,P[18]);x18=H.bind(V,"星云",H.fn("星云",["比例"],(x93)=>{V.cost(1,P[360]);{const x94=H.range(V,K[239],K[240],P[361]);for(let x95=0;x95<x94.size;x95++){const x96=x94.start+x95*x94.step;V.cost(2,P[360]);V.cost(1,P[362]);const x97=H.add(H.mul(x54.value,K[241],P[364],V),H.mul(x96,K[242],P[365],V),P[363],V);V.cost(1,P[366]);const x99=V.call(x28.value,[H.read(x17,"波形",P[17]),H.fn("匿名函数",["p"],(x98)=>{return [H.add(H.add(K[243],H.read(x7,"横移",P[7]),P[369],V),H.mul(H.get(V,x98,K[244],P[371]),x93,P[370],V),P[368],V),H.add(H.add(K[245],H.read(x8,"纵移",P[8]),P[373],V),H.mul(x93,H.sub(H.mul(H.get(V,x98,K[246],P[377]),H.add(H.add(H.add(H.mul(K[247],V.call(x24.value,[H.add(H.get(V,x98,K[248],P[384]),x97,P[383],V)],P[382]),P[381],V),H.mul(K[249],V.call(x24.value,[H.add(H.mul(H.get(V,x98,K[250],P[389]),K[251],P[388],V),H.mul(x54.value,K[252],P[390],V),P[387],V)],P[386]),P[385],V),P[380],V),H.mul(H.sub(x96,K[253],P[392],V),K[254],P[391],V),P[379],V),K[255],P[378],V),P[376],V),K[256],P[375],V),P[374],V),P[372],V)];})],P[367]);V.cost(1,P[393]);V.call(x86.value,[x99,V.call(x58.value,[H.add(H.sub(H.read(x1,"色相",P[1]),K[257],P[397],V),H.mul(K[258],x96,P[398],V),P[396],V),K[259],K[260],K[261]],P[395]),K[262]],P[394]);}}return null;}),false,P[18]);V.cost(1,P[19]);x19=H.bind(V,"撒星",H.fn("撒星",["拍","散开"],(x100,x101)=>{V.cost(1,P[399]);const x102=H.add(K[263],H.read(x7,"横移",P[7]),P[400],V);V.cost(1,P[401]);const x103=H.add(K[264],H.read(x8,"纵移",P[8]),P[402],V);V.cost(1,P[403]);const x104=V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[265],P[405],V),K[266],K[267],K[268]],P[404]);V.cost(1,P[406]);const x105=V.call(x58.value,[H.sub(H.read(x1,"色相",P[1]),K[269],P[408],V),K[270],K[271],K[272]],P[407]);V.cost(1,P[409]);const x106=V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[273],P[411],V),K[274],K[275],K[276]],P[410]);V.cost(1,P[412]);{const x107=H.seq(V,H.read(x11,"星尘",P[11]),P[412]);for(let x108=0;x108<x107.length;x108++){const x109=x107[x108];V.cost(2,P[412]);V.cost(1,P[413]);const x110=H.add(K[277],H.mul(K[278],V.call(x24.value,[H.add(H.get(V,x109,K[279],P[418]),H.mul(x54.value,K[280],P[419],V),P[417],V)],P[416]),P[415],V),P[414],V);V.cost(1,P[420]);const x111=H.add(H.add(x100,H.mul(K[281],x110,P[423],V),P[422],V),H.mul(H.mul(x101,H.get(V,x109,K[282],P[426]),P[425],V),K[283],P[424],V),P[421],V);V.cost(1,P[427]);const x112=H.add(H.mul(H.get(V,x109,K[284],P[430]),x111,P[429],V),H.mul(H.add(K[285],x101,P[432],V),H.get(V,x109,K[286],P[433]),P[431],V),P[428],V);V.cost(1,P[434]);const x113=H.add(H.mul(H.get(V,x109,K[287],P[437]),x111,P[436],V),H.mul(H.add(K[288],x101,P[439],V),H.get(V,x109,K[289],P[440]),P[438],V),P[435],V);V.cost(1,P[441]);const x114=H.mul(x110,H.get(V,x109,K[290],P[443]),P[442],V);V.cost(1,P[444]);V.call(x47.value,[H.add(x102,x112,P[446],V),H.add(x103,x113,P[447],V),x114,x104],P[445]);V.cost(1,P[448]);V.call(x47.value,[H.add(H.sub(x102,x112,P[451],V),H.get(V,x109,K[291],P[452]),P[450],V),H.add(H.add(x103,H.mul(x113,K[292],P[455],V),P[454],V),H.get(V,x109,K[293],P[456]),P[453],V),H.sub(K[294],H.mul(x114,K[295],P[458],V),P[457],V),x105],P[449]);V.cost(1,P[459]);V.call(x47.value,[H.add(x102,H.mul(x112,H.get(V,x109,K[296],P[463]),P[462],V),P[461],V),H.add(x103,H.mul(x113,H.get(V,x109,K[297],P[466]),P[465],V),P[464],V),H.add(K[298],H.mul(K[299],x114,P[468],V),P[467],V),x106],P[460]);V.cost(1,P[469]);if(H.truth(H.gt(H.get(V,x109,K[300],P[471]),K[301],P[470],V),P[469])){V.cost(1,P[472]);V.call(H.read(x12,"点亮",P[12]),[H.add(x102,x112,P[474],V),H.add(x103,x113,P[475],V),H.add(K[302],H.mul(x110,K[303],P[477],V),P[476],V),"#ff826aad"],P[473]);}}}return null;}),false,P[19]);V.cost(1,P[20]);x20=H.bind(V,"环点",H.fn("环点",["t"],(x115)=>{V.cost(1,P[479]);const x116=H.mul(K[304],V.call(x26.value,[x115],P[481]),P[480],V);V.cost(1,P[482]);const x117=H.mul(K[305],V.call(x24.value,[x115],P[484]),P[483],V);V.cost(1,P[485]);return [H.add(H.add(K[306],H.mul(x116,K[307],P[488],V),P[487],V),H.mul(x117,K[308],P[489],V),P[486],V),H.add(H.sub(K[309],H.mul(x116,K[310],P[492],V),P[491],V),H.mul(x117,K[311],P[493],V),P[490],V)];return null;}),false,P[20]);V.cost(1,P[21]);x21=H.bind(V,"轨道",V.call(x28.value,[H.bin("..",K[312],K[313],P[495],V),H.fn("匿名函数",["i"],(x118)=>{return V.call(H.read(x20,"环点",P[20]),[H.div(H.mul(x118,x30.value,P[498],V),K[314],P[497],V)],P[496]);})],P[494]),false,P[21]);V.cost(1,P[22]);x22=H.bind(V,"星环",H.fn("星环",["起点","终点","透明"],(x119,x120,x121)=>{V.cost(1,P[499]);if(H.truth(H.eq(x119,K[315],P[500],V),P[499])){V.cost(1,P[501]);const x123=V.call(x28.value,[H.bin("..",K[316],K[317],P[503],V),H.fn("匿名函数",["i"],(x122)=>{return H.get(V,H.read(x21,"轨道",P[21]),x122,P[504]);})],P[502]);V.cost(1,P[505]);V.call(x86.value,[x123,V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[318],P[508],V),K[319],K[320],K[321]],P[507]),K[322]],P[506]);V.cost(1,P[509]);V.call(x86.value,[x123,V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[323],P[512],V),K[324],K[325],K[326]],P[511]),K[327]],P[510]);}V.cost(1,P[513]);V.call(x86.value,[V.call(x28.value,[H.bin("..",x119,x120,P[516],V),H.fn("匿名函数",["i"],(x124)=>{return H.get(V,H.read(x21,"轨道",P[21]),x124,P[517]);})],P[515]),V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[328],P[519],V),K[329],K[330],H.mul(K[331],x121,P[520],V)],P[518]),K[332]],P[514]);V.cost(1,P[521]);{const x125=H.range(V,x119,x120,P[522]);for(let x126=0;x126<x125.size;x126++){const x127=x125.start+x126*x125.step;V.cost(2,P[521]);V.cost(1,P[523]);const x128=H.div(H.mul(x127,x30.value,P[525],V),K[333],P[524],V);V.cost(1,P[526]);const x129=H.get(V,H.read(x21,"轨道",P[21]),x127,P[527]);V.cost(1,P[528]);const x130=H.add(H.get(V,x129,K[334],P[530]),H.mul(K[335],V.call(x24.value,[H.add(H.mul(K[336],x128,P[534],V),x54.value,P[533],V)],P[532]),P[531],V),P[529],V);V.cost(1,P[535]);const x131=H.add(H.get(V,x129,K[337],P[537]),H.mul(K[338],V.call(x26.value,[H.add(H.mul(K[339],x128,P[541],V),x54.value,P[540],V)],P[539]),P[538],V),P[536],V);V.cost(1,P[542]);const x132=H.bin("^",H.add(K[340],H.mul(K[341],V.call(x26.value,[H.sub(x128,H.mul(x54.value,K[342],P[548],V),P[547],V)],P[546]),P[545],V),P[544],V),K[343],P[543],V);V.cost(1,P[549]);V.call(x47.value,[x130,x131,H.add(K[344],H.mul(K[345],x132,P[552],V),P[551],V),V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[346],P[554],V),K[347],K[348],H.mul(x121,H.add(K[349],H.mul(K[350],x132,P[557],V),P[556],V),P[555],V)],P[553])],P[550]);V.cost(1,P[558]);if(H.truth(H.eq(H.rem(x127,K[351],P[560],V),K[352],P[559],V),P[558])){V.cost(1,P[561]);V.call(H.read(x12,"点亮",P[12]),[x130,x131,H.add(K[353],H.mul(x132,K[354],P[564],V),P[563],V),"#ffb26c4d"],P[562]);}}}V.cost(1,P[566]);const x133=H.rem(H.mul(x54.value,K[355],P[568],V),H.mul(K[356],x30.value,P[569],V),P[567],V);V.cost(1,P[570]);if(H.truth((H.truth(H.gte(x133,H.div(H.mul(x119,x30.value,P[574],V),K[357],P[573],V),P[572],V),P[571])&&H.truth(H.lt(x133,H.div(H.mul(H.add(x120,K[358],P[578],V),x30.value,P[577],V),K[359],P[576],V),P[575],V),P[571])),P[570])){V.cost(1,P[579]);const x134=V.call(H.read(x20,"环点",P[20]),[x133],P[580]);V.cost(1,P[581]);V.call(H.read(x12,"点亮",P[12]),[H.get(V,x134,K[360],P[583]),H.get(V,x134,K[361],P[584]),K[362],"#ffac709a"],P[582]);}return null;}),false,P[22]);return ()=>{V.cost(1,P[586]);if(H.truth(x135.value,P[586])){V.cost(1,P[587]);x6.value=K[363];}V.cost(1,P[588]);x6.value=V.call(x136.value,[K[364],H.sub(H.read(x6,"爆发",P[6]),H.div(x137.value,K[365],P[591],V),P[590],V)],P[589]);V.cost(1,P[592]);const x138=H.mul(H.mul(K[366],H.sub(K[367],H.read(x6,"爆发",P[6]),P[595],V),P[594],V),H.bin("^",H.read(x6,"爆发",P[6]),K[368],P[596],V),P[593],V);V.cost(1,P[597]);let x139=K[369];V.cost(1,P[598]);let x140=K[370];V.cost(1,P[599]);if(H.truth(x141.value,P[599])){V.cost(1,P[600]);x139=V.call(x142.value,[H.mul(H.sub(x143.value,K[371],P[603],V),K[372],P[602],V),H.unary(K[373],true,P[604]),K[374]],P[601]);V.cost(1,P[605]);x140=V.call(x142.value,[H.mul(H.sub(x144.value,K[375],P[608],V),K[376],P[607],V),H.unary(K[377],true,P[609]),K[378]],P[606]);}V.cost(1,P[610]);const x146=H.mul(H.sub(x139,H.read(x7,"横移",P[7]),P[612],V),V.call(x145.value,[K[379],H.mul(x137.value,K[380],P[614],V)],P[613]),P[611],V);x7.value=H.add(H.read(x7,"横移",P[7]),x146,P[610],V);V.cost(1,P[615]);const x147=H.mul(H.sub(x140,H.read(x8,"纵移",P[8]),P[617],V),V.call(x145.value,[K[381],H.mul(x137.value,K[382],P[619],V)],P[618]),P[616],V);x8.value=H.add(H.read(x8,"纵移",P[8]),x147,P[615],V);V.cost(1,P[620]);x9.value=H.rem(H.add(H.read(x9,"心跳",P[9]),H.div(H.mul(x137.value,H.read(x0,"心率",P[0]),P[624],V),K[383],P[623],V),P[622],V),K[384],P[621],V);V.cost(1,P[625]);const x148=H.mul(H.mul(H.read(x9,"心跳",P[9]),K[385],P[627],V),x30.value,P[626],V);V.cost(1,P[628]);const x149=H.add(H.bin("^",H.add(K[386],H.mul(K[387],V.call(x26.value,[x148],P[633]),P[632],V),P[631],V),K[388],P[630],V),H.mul(K[389],H.bin("^",H.add(K[390],H.mul(K[391],V.call(x26.value,[H.sub(x148,K[392],P[639],V)],P[638]),P[637],V),P[636],V),K[393],P[635],V),P[634],V),P[629],V);V.cost(1,P[640]);const x150=H.add(H.add(K[394],H.mul(K[395],x149,P[643],V),P[642],V),H.mul(K[396],x138,P[644],V),P[641],V);V.cost(1,P[645]);V.call(H.read(x13,"夜空",P[13]),[],P[646]);V.cost(1,P[647]);V.call(H.read(x14,"水光",P[14]),[x149],P[648]);V.cost(1,P[649]);V.call(H.read(x22,"星环",P[22]),[K[397],K[398],K[399]],P[650]);V.cost(1,P[651]);V.call(H.read(x16,"心光",P[16]),[x150],P[652]);V.cost(1,P[653]);V.call(H.read(x18,"星云",P[18]),[x150],P[654]);V.cost(1,P[655]);V.call(H.read(x19,"撒星",P[19]),[x150,x138],P[656]);V.cost(1,P[657]);V.call(H.read(x22,"星环",P[22]),[K[400],K[401],K[402]],P[658]);};});})([72,48,116,343,180,360,16,3,5,2,2,3,4,13,10.9,10.1,24,0,92,46,0,0,0,0,0.11,2,0.24,2,0.23,1.014,0.96,2.14,0.06,0.37,0.5,0.57,2,0.7,10.9,10.1,24,74,74,0.36,4,0.89,0.36,0.55,29,0.87,14,27,0.17,13,1,804,6,0.08,0.22,272,192,297,508,147,250,370,320,276,118,310,247,613,265,250,1,158,0.2,0.4,472,2,6,472000,472,0.1,0.45,0.4,1.9,3,0.22,1.08,4,240,112,98,83,0.974,2.4,2,360,407,96,1,72,0.39,360,0.5,104,340,400,54,2,2,1,2,0.05,0.22,0.15,0.5,33,13,92,69,0.3,0.55,1,4,0.59,0.25,1,360,406,12,133,1,10,0,5,98,74,1,2,0.6,1,316,405,404,405,3,341,405,379,405,0.85,360,405,24,14,2,0.056,3,1.15,0.62,0.029,7,1.8,0.71,1,0.016,360,0,215,1,360,0,215,1,7,93,42,0.28,270,161,142,10,100,56,0.39,457,155,128,15,100,59,0.42,360,300,146,47,100,55,0.5,0,1,42,100,56,0.23,0,1,18,16,100,65,0.51,100,60,0.24,9,100,69,0.54,4,1.22,0,6,22,6.7,100,76,1.95,0.36,0.013,0.66,0,40,0.16,20,8.45,40,0,4,0.72,0.19,360,1,215,2,33,0,17,0,0.55,0.48,2,3.5,37,37,19,9,100,79,0.27,0.6,360,215,18,100,91,0.89,24,100,79,0.78,28,100,86,0.84,0.8,0.59,2,2.8,0.019,5,0.82,0,0.11,3,1,0.11,4,6,8,0.96,9,1.06,0.49,7,7,0.32,0.25,5,0.954,1,3.4,260,52,360,0.948,0.318,229,0.318,0.948,0,231,116,0,0,116,36,100,63,0.07,6,39,100,75,0.18,2.5,25,100,84,0.33,0.66,116,0,4,7,1,1.7,6,0.5,0.5,0.75,8,0.36,0.84,32,100,83,0.36,0.64,23,0,1.4,3.6,0.75,2,116,1,116,0,1,10,1,0,1.38,6.75,1,2,0,0,360,0.24,68,68,215,0.18,20,21,1,7,1,7,60,1,2,0.5,0.5,13,0.52,0.5,0.5,1.74,19,0.988,0.074,0.026,116,231,0.65,0,115,1],[{"line":2,"col":1},{"line":3,"col":1},{"line":6,"col":1},{"line":7,"col":1},{"line":8,"col":1},{"line":9,"col":1},{"line":10,"col":1},{"line":11,"col":1},{"line":12,"col":1},{"line":13,"col":1},{"line":16,"col":1},{"line":27,"col":1},{"line":28,"col":1},{"line":33,"col":1},{"line":49,"col":1},{"line":66,"col":1},{"line":72,"col":1},{"line":90,"col":1},{"line":91,"col":1},{"line":101,"col":1},{"line":119,"col":1},{"line":124,"col":1},{"line":125,"col":1},{"line":6,"col":15},{"line":6,"col":22},{"line":6,"col":19},{"line":7,"col":48},{"line":7,"col":38},{"line":7,"col":24},{"line":7,"col":14},{"line":7,"col":18},{"line":7,"col":20},{"line":7,"col":28},{"line":7,"col":32},{"line":7,"col":34},{"line":7,"col":42},{"line":7,"col":44},{"line":7,"col":53},{"line":7,"col":57},{"line":8,"col":20},{"line":8,"col":16},{"line":8,"col":41},{"line":8,"col":34},{"line":8,"col":30},{"line":9,"col":10},{"line":9,"col":12},{"line":9,"col":26},{"line":9,"col":33},{"line":9,"col":29},{"line":17,"col":3},{"line":17,"col":25},{"line":17,"col":21},{"line":17,"col":12},{"line":17,"col":14},{"line":18,"col":3},{"line":18,"col":12},{"line":18,"col":18},{"line":18,"col":21},{"line":18,"col":23},{"line":19,"col":3},{"line":19,"col":12},{"line":19,"col":14},{"line":20,"col":3},{"line":20,"col":33},{"line":20,"col":16},{"line":20,"col":23},{"line":20,"col":27},{"line":20,"col":40},{"line":20,"col":53},{"line":20,"col":45},{"line":20,"col":47},{"line":21,"col":3},{"line":21,"col":25},{"line":21,"col":21},{"line":21,"col":12},{"line":21,"col":14},{"line":22,"col":3},{"line":22,"col":12},{"line":22,"col":14},{"line":23,"col":3},{"line":23,"col":19},{"line":23,"col":14},{"line":23,"col":11},{"line":24,"col":3},{"line":24,"col":24},{"line":24,"col":20},{"line":24,"col":15},{"line":24,"col":12},{"line":25,"col":3},{"line":25,"col":23},{"line":25,"col":19},{"line":25,"col":34},{"line":25,"col":30},{"line":25,"col":47},{"line":25,"col":50},{"line":25,"col":58},{"line":25,"col":63},{"line":25,"col":66},{"line":25,"col":68},{"line":25,"col":89},{"line":25,"col":78},{"line":25,"col":81},{"line":25,"col":83},{"line":25,"col":107},{"line":25,"col":96},{"line":25,"col":99},{"line":25,"col":101},{"line":27,"col":10},{"line":27,"col":12},{"line":29,"col":3},{"line":29,"col":5},{"line":29,"col":11},{"line":30,"col":3},{"line":30,"col":5},{"line":30,"col":12},{"line":31,"col":3},{"line":31,"col":4},{"line":31,"col":10},{"line":31,"col":16},{"line":34,"col":3},{"line":34,"col":5},{"line":34,"col":6},{"line":34,"col":16},{"line":35,"col":3},{"line":35,"col":5},{"line":35,"col":18},{"line":36,"col":3},{"line":36,"col":5},{"line":36,"col":18},{"line":37,"col":3},{"line":37,"col":5},{"line":37,"col":18},{"line":38,"col":3},{"line":38,"col":5},{"line":38,"col":18},{"line":39,"col":3},{"line":39,"col":5},{"line":39,"col":18},{"line":40,"col":3},{"line":40,"col":11},{"line":41,"col":5},{"line":41,"col":20},{"line":41,"col":13},{"line":41,"col":15},{"line":42,"col":5},{"line":42,"col":53},{"line":42,"col":43},{"line":42,"col":26},{"line":42,"col":21},{"line":42,"col":14},{"line":42,"col":16},{"line":42,"col":30},{"line":42,"col":33},{"line":42,"col":39},{"line":42,"col":36},{"line":43,"col":5},{"line":43,"col":13},{"line":43,"col":15},{"line":44,"col":5},{"line":44,"col":17},{"line":44,"col":23},{"line":44,"col":27},{"line":44,"col":35},{"line":44,"col":30},{"line":44,"col":38},{"line":45,"col":5},{"line":45,"col":6},{"line":45,"col":15},{"line":45,"col":20},{"line":45,"col":22},{"line":45,"col":27},{"line":45,"col":31},{"line":45,"col":35},{"line":46,"col":5},{"line":46,"col":10},{"line":46,"col":20},{"line":46,"col":22},{"line":46,"col":30},{"line":46,"col":33},{"line":46,"col":36},{"line":50,"col":3},{"line":50,"col":5},{"line":50,"col":17},{"line":51,"col":3},{"line":51,"col":11},{"line":52,"col":5},{"line":52,"col":13},{"line":52,"col":15},{"line":53,"col":5},{"line":53,"col":15},{"line":53,"col":28},{"line":53,"col":23},{"line":53,"col":20},{"line":53,"col":33},{"line":53,"col":37},{"line":54,"col":5},{"line":54,"col":22},{"line":54,"col":15},{"line":54,"col":18},{"line":54,"col":25},{"line":54,"col":28},{"line":54,"col":33},{"line":54,"col":31},{"line":55,"col":5},{"line":55,"col":20},{"line":55,"col":17},{"line":55,"col":14},{"line":55,"col":27},{"line":55,"col":32},{"line":55,"col":35},{"line":55,"col":37},{"line":56,"col":5},{"line":56,"col":6},{"line":56,"col":12},{"line":56,"col":22},{"line":56,"col":15},{"line":56,"col":17},{"line":56,"col":30},{"line":56,"col":33},{"line":56,"col":50},{"line":56,"col":53},{"line":56,"col":55},{"line":58,"col":3},{"line":58,"col":11},{"line":59,"col":5},{"line":59,"col":29},{"line":59,"col":20},{"line":59,"col":14},{"line":59,"col":23},{"line":60,"col":5},{"line":60,"col":7},{"line":60,"col":18},{"line":60,"col":22},{"line":60,"col":26},{"line":60,"col":29},{"line":60,"col":36},{"line":60,"col":39},{"line":60,"col":56},{"line":60,"col":53},{"line":60,"col":50},{"line":62,"col":3},{"line":62,"col":4},{"line":62,"col":21},{"line":63,"col":3},{"line":63,"col":4},{"line":63,"col":21},{"line":64,"col":3},{"line":64,"col":5},{"line":64,"col":16},{"line":64,"col":19},{"line":64,"col":23},{"line":67,"col":3},{"line":67,"col":10},{"line":68,"col":3},{"line":68,"col":44},{"line":68,"col":15},{"line":68,"col":19},{"line":68,"col":34},{"line":68,"col":24},{"line":68,"col":21},{"line":68,"col":28},{"line":68,"col":37},{"line":68,"col":52},{"line":68,"col":56},{"line":68,"col":70},{"line":68,"col":61},{"line":68,"col":58},{"line":68,"col":65},{"line":68,"col":73},{"line":69,"col":3},{"line":69,"col":22},{"line":69,"col":12},{"line":69,"col":15},{"line":70,"col":3},{"line":70,"col":16},{"line":70,"col":11},{"line":70,"col":24},{"line":70,"col":22},{"line":70,"col":19},{"line":70,"col":38},{"line":70,"col":33},{"line":70,"col":46},{"line":70,"col":44},{"line":70,"col":41},{"line":73,"col":3},{"line":73,"col":12},{"line":73,"col":29},{"line":73,"col":26},{"line":73,"col":34},{"line":73,"col":31},{"line":73,"col":43},{"line":73,"col":40},{"line":73,"col":48},{"line":73,"col":45},{"line":74,"col":3},{"line":74,"col":6},{"line":74,"col":12},{"line":74,"col":15},{"line":75,"col":3},{"line":75,"col":5},{"line":75,"col":9},{"line":75,"col":16},{"line":75,"col":26},{"line":75,"col":29},{"line":76,"col":3},{"line":76,"col":5},{"line":76,"col":9},{"line":76,"col":16},{"line":76,"col":26},{"line":76,"col":29},{"line":77,"col":3},{"line":77,"col":5},{"line":77,"col":9},{"line":77,"col":16},{"line":77,"col":26},{"line":77,"col":29},{"line":78,"col":3},{"line":79,"col":5},{"line":79,"col":7},{"line":79,"col":9},{"line":79,"col":14},{"line":79,"col":23},{"line":80,"col":5},{"line":80,"col":7},{"line":80,"col":9},{"line":80,"col":14},{"line":80,"col":23},{"line":80,"col":26},{"line":82,"col":3},{"line":82,"col":5},{"line":82,"col":11},{"line":83,"col":3},{"line":83,"col":5},{"line":83,"col":11},{"line":84,"col":3},{"line":84,"col":5},{"line":84,"col":9},{"line":85,"col":3},{"line":85,"col":11},{"line":86,"col":5},{"line":86,"col":14},{"line":86,"col":26},{"line":87,"col":5},{"line":87,"col":7},{"line":87,"col":13},{"line":87,"col":19},{"line":87,"col":16},{"line":87,"col":21},{"line":87,"col":32},{"line":87,"col":34},{"line":87,"col":44},{"line":87,"col":46},{"line":90,"col":10},{"line":90,"col":12},{"line":90,"col":25},{"line":90,"col":38},{"line":90,"col":34},{"line":90,"col":47},{"line":90,"col":51},{"line":90,"col":49},{"line":92,"col":3},{"line":92,"col":11},{"line":93,"col":5},{"line":93,"col":20},{"line":93,"col":14},{"line":93,"col":23},{"line":94,"col":5},{"line":94,"col":14},{"line":95,"col":13},{"line":95,"col":10},{"line":95,"col":18},{"line":95,"col":15},{"line":96,"col":13},{"line":96,"col":10},{"line":96,"col":16},{"line":96,"col":83},{"line":96,"col":22},{"line":96,"col":19},{"line":96,"col":78},{"line":96,"col":66},{"line":96,"col":39},{"line":96,"col":26},{"line":96,"col":29},{"line":96,"col":34},{"line":96,"col":31},{"line":96,"col":43},{"line":96,"col":46},{"line":96,"col":56},{"line":96,"col":51},{"line":96,"col":48},{"line":96,"col":59},{"line":96,"col":73},{"line":96,"col":70},{"line":98,"col":5},{"line":98,"col":7},{"line":98,"col":13},{"line":98,"col":19},{"line":98,"col":16},{"line":98,"col":21},{"line":102,"col":3},{"line":102,"col":13},{"line":103,"col":3},{"line":103,"col":13},{"line":104,"col":3},{"line":104,"col":12},{"line":104,"col":15},{"line":105,"col":3},{"line":105,"col":12},{"line":105,"col":15},{"line":106,"col":3},{"line":106,"col":12},{"line":106,"col":15},{"line":107,"col":3},{"line":108,"col":5},{"line":108,"col":15},{"line":108,"col":21},{"line":108,"col":24},{"line":108,"col":29},{"line":108,"col":26},{"line":108,"col":32},{"line":109,"col":5},{"line":109,"col":24},{"line":109,"col":14},{"line":109,"col":21},{"line":109,"col":33},{"line":109,"col":28},{"line":109,"col":30},{"line":110,"col":5},{"line":110,"col":19},{"line":110,"col":15},{"line":110,"col":12},{"line":110,"col":30},{"line":110,"col":26},{"line":110,"col":32},{"line":111,"col":5},{"line":111,"col":19},{"line":111,"col":15},{"line":111,"col":12},{"line":111,"col":30},{"line":111,"col":26},{"line":111,"col":32},{"line":112,"col":5},{"line":112,"col":12},{"line":112,"col":14},{"line":113,"col":5},{"line":113,"col":6},{"line":113,"col":9},{"line":113,"col":14},{"line":114,"col":5},{"line":114,"col":6},{"line":114,"col":11},{"line":114,"col":9},{"line":114,"col":13},{"line":114,"col":26},{"line":114,"col":19},{"line":114,"col":21},{"line":114,"col":28},{"line":114,"col":36},{"line":114,"col":38},{"line":115,"col":5},{"line":115,"col":6},{"line":115,"col":9},{"line":115,"col":11},{"line":115,"col":13},{"line":115,"col":19},{"line":115,"col":21},{"line":115,"col":23},{"line":115,"col":31},{"line":115,"col":36},{"line":116,"col":5},{"line":116,"col":12},{"line":116,"col":9},{"line":116,"col":21},{"line":116,"col":23},{"line":116,"col":26},{"line":116,"col":31},{"line":116,"col":35},{"line":116,"col":37},{"line":116,"col":42},{"line":120,"col":3},{"line":120,"col":13},{"line":120,"col":17},{"line":121,"col":3},{"line":121,"col":12},{"line":121,"col":16},{"line":122,"col":3},{"line":122,"col":18},{"line":122,"col":10},{"line":122,"col":12},{"line":122,"col":20},{"line":122,"col":39},{"line":122,"col":31},{"line":122,"col":33},{"line":122,"col":41},{"line":124,"col":10},{"line":124,"col":12},{"line":124,"col":26},{"line":124,"col":30},{"line":124,"col":28},{"line":126,"col":3},{"line":126,"col":9},{"line":127,"col":5},{"line":127,"col":14},{"line":127,"col":16},{"line":127,"col":30},{"line":128,"col":5},{"line":128,"col":7},{"line":128,"col":13},{"line":128,"col":16},{"line":129,"col":5},{"line":129,"col":7},{"line":129,"col":13},{"line":129,"col":16},{"line":131,"col":3},{"line":131,"col":5},{"line":131,"col":8},{"line":131,"col":11},{"line":131,"col":24},{"line":131,"col":31},{"line":131,"col":34},{"line":131,"col":49},{"line":132,"col":3},{"line":132,"col":12},{"line":133,"col":5},{"line":133,"col":14},{"line":133,"col":12},{"line":134,"col":5},{"line":134,"col":14},{"line":135,"col":5},{"line":135,"col":17},{"line":135,"col":13},{"line":135,"col":20},{"line":135,"col":23},{"line":135,"col":27},{"line":135,"col":25},{"line":136,"col":5},{"line":136,"col":17},{"line":136,"col":13},{"line":136,"col":22},{"line":136,"col":25},{"line":136,"col":29},{"line":136,"col":27},{"line":137,"col":5},{"line":137,"col":34},{"line":137,"col":15},{"line":137,"col":19},{"line":137,"col":22},{"line":137,"col":24},{"line":137,"col":27},{"line":138,"col":5},{"line":138,"col":6},{"line":138,"col":15},{"line":138,"col":20},{"line":138,"col":25},{"line":138,"col":28},{"line":138,"col":41},{"line":138,"col":47},{"line":138,"col":52},{"line":139,"col":5},{"line":139,"col":13},{"line":139,"col":9},{"line":139,"col":20},{"line":139,"col":22},{"line":139,"col":30},{"line":139,"col":32},{"line":139,"col":37},{"line":141,"col":3},{"line":141,"col":18},{"line":141,"col":12},{"line":141,"col":21},{"line":142,"col":3},{"line":142,"col":20},{"line":142,"col":8},{"line":142,"col":15},{"line":142,"col":13},{"line":142,"col":24},{"line":142,"col":34},{"line":142,"col":32},{"line":142,"col":29},{"line":143,"col":5},{"line":143,"col":14},{"line":144,"col":5},{"line":144,"col":7},{"line":144,"col":10},{"line":144,"col":16},{"line":144,"col":23},{"line":149,"col":3},{"line":149,"col":11},{"line":150,"col":3},{"line":150,"col":10},{"line":150,"col":15},{"line":150,"col":18},{"line":151,"col":3},{"line":151,"col":24},{"line":151,"col":15},{"line":151,"col":19},{"line":151,"col":28},{"line":152,"col":3},{"line":153,"col":3},{"line":154,"col":3},{"line":155,"col":5},{"line":155,"col":12},{"line":155,"col":22},{"line":155,"col":17},{"line":155,"col":28},{"line":156,"col":5},{"line":156,"col":12},{"line":156,"col":22},{"line":156,"col":17},{"line":156,"col":28},{"line":158,"col":3},{"line":158,"col":16},{"line":158,"col":12},{"line":158,"col":19},{"line":158,"col":24},{"line":159,"col":3},{"line":159,"col":16},{"line":159,"col":12},{"line":159,"col":19},{"line":159,"col":24},{"line":160,"col":3},{"line":160,"col":22},{"line":160,"col":11},{"line":160,"col":17},{"line":160,"col":14},{"line":161,"col":3},{"line":161,"col":13},{"line":161,"col":11},{"line":162,"col":3},{"line":162,"col":29},{"line":162,"col":25},{"line":162,"col":14},{"line":162,"col":18},{"line":162,"col":21},{"line":162,"col":35},{"line":162,"col":56},{"line":162,"col":40},{"line":162,"col":44},{"line":162,"col":47},{"line":162,"col":49},{"line":163,"col":3},{"line":163,"col":27},{"line":163,"col":16},{"line":163,"col":23},{"line":163,"col":34},{"line":164,"col":3},{"line":164,"col":5},{"line":165,"col":3},{"line":165,"col":5},{"line":166,"col":3},{"line":166,"col":5},{"line":167,"col":3},{"line":167,"col":5},{"line":168,"col":3},{"line":168,"col":5},{"line":169,"col":3},{"line":169,"col":5},{"line":170,"col":3},{"line":170,"col":5}]))};
+  const program={fps:0,body:[],surfaces:[{"name":"星河之心","kind":"game","body":[]}],rules:[],frame:null,backend:"js",factory:((function(K,P){return (function(V,H){"use strict";const x24=V.base.vars.get("正弦");const x26=V.base.vars.get("余弦");const x28=V.base.vars.get("映射");const x30=V.base.vars.get("π");const x32=V.base.vars.get("采样");const x45=V.base.vars.get("光晕");const x46=V.base.vars.get("星芒");const x47=V.base.vars.get("圆");const x48=V.base.vars.get("渐变");const x52=V.base.vars.get("宽");const x54=V.base.vars.get("时间");const x58=V.base.vars.get("色彩");const x67=V.base.vars.get("线");const x72=V.base.vars.get("椭圆");const x82=V.base.vars.get("多边形");const x86=V.base.vars.get("折线");const x135=V.base.vars.get("点击");const x136=V.base.vars.get("最大");const x137=V.base.vars.get("间隔");const x141=V.base.vars.get("按下");const x142=V.base.vars.get("限制");const x143=V.base.vars.get("指针X");const x144=V.base.vars.get("指针Y");const x145=V.base.vars.get("最小");let x0,x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22;V.cost(1,P[0]);x0=H.bind(V,"心率",H.param(V,"心率",K[0],K[1],K[2],1,P[0]),false,P[0]);V.cost(1,P[1]);x1=H.bind(V,"色相",H.param(V,"色相",K[3],K[4],K[5],1,P[1]),false,P[1]);V.cost(1,P[2]);x2=H.bind(V,"心横",H.fn("心横",["t"],(x23)=>{return H.mul(K[6],H.bin("^",V.call(x24.value,[x23],P[25]),K[7],P[24],V),P[23],V);}),false,P[2]);V.cost(1,P[3]);x3=H.bind(V,"心纵",H.fn("心纵",["t"],(x25)=>{return H.sub(H.add(H.add(H.mul(K[8],V.call(x26.value,[H.mul(K[9],x25,P[31],V)],P[30]),P[29],V),H.mul(K[10],V.call(x26.value,[H.mul(K[11],x25,P[34],V)],P[33]),P[32],V),P[28],V),V.call(x26.value,[H.mul(K[12],x25,P[36],V)],P[35]),P[27],V),H.mul(K[13],V.call(x26.value,[x25],P[38]),P[37],V),P[26],V);}),false,P[3]);V.cost(1,P[4]);x4=H.bind(V,"轮廓点",H.fn("轮廓点",["t"],(x27)=>{return [H.mul(V.call(H.read(x2,"心横",P[2]),[x27],P[40]),K[14],P[39],V),H.sub(H.mul(V.call(H.read(x3,"心纵",P[3]),[x27],P[43]),K[15],P[42],V),K[16],P[41],V),x27];}),false,P[4]);V.cost(1,P[5]);x5=H.bind(V,"轮廓",V.call(x28.value,[H.bin("..",K[17],K[18],P[45],V),H.fn("匿名函数",["i"],(x29)=>{return V.call(H.read(x4,"轮廓点",P[4]),[H.div(H.mul(x29,x30.value,P[48],V),K[19],P[47],V)],P[46]);})],P[44]),false,P[5]);V.cost(1,P[6]);x6=H.bind(V,"爆发",K[20],true,P[6]);V.cost(1,P[7]);x7=H.bind(V,"横移",K[21],true,P[7]);V.cost(1,P[8]);x8=H.bind(V,"纵移",K[22],true,P[8]);V.cost(1,P[9]);x9=H.bind(V,"心跳",K[23],true,P[9]);V.cost(1,P[10]);x10=H.bind(V,"星尘点",H.fn("星尘点",["i"],(x31)=>{V.cost(1,P[49]);const x33=H.mul(H.mul(V.call(x32.value,[H.add(x31,K[24],P[53],V)],P[52]),K[25],P[51],V),x30.value,P[50],V);V.cost(1,P[54]);const x34=H.add(x33,H.mul(K[26],V.call(x24.value,[H.mul(K[27],x33,P[58],V)],P[57]),P[56],V),P[55],V);V.cost(1,P[59]);const x35=V.call(x32.value,[H.add(x31,K[28],P[61],V)],P[60]);V.cost(1,P[62]);const x36=H.add(H.sub(K[29],H.mul(K[30],H.bin("^",x35,K[31],P[66],V),P[65],V),P[64],V),H.mul(K[32],H.sub(V.call(x32.value,[H.add(x31,K[33],P[70],V)],P[69]),K[34],P[68],V),P[67],V),P[63],V);V.cost(1,P[71]);const x37=H.mul(H.mul(V.call(x32.value,[H.add(x31,K[35],P[75],V)],P[74]),K[36],P[73],V),x30.value,P[72],V);V.cost(1,P[76]);const x38=V.call(x32.value,[H.add(x31,K[37],P[78],V)],P[77]);V.cost(1,P[79]);const x39=H.mul(H.mul(V.call(H.read(x2,"心横",P[2]),[x34],P[82]),K[38],P[81],V),x36,P[80],V);V.cost(1,P[83]);const x40=H.mul(H.sub(H.mul(V.call(H.read(x3,"心纵",P[3]),[x34],P[87]),K[39],P[86],V),K[40],P[85],V),x36,P[84],V);V.cost(1,P[88]);return [x39,x40,x37,H.mul(V.call(x26.value,[x37],P[90]),K[41],P[89],V),H.mul(V.call(x24.value,[x37],P[92]),K[42],P[91],V),x38,H.add(K[43],H.bin("^",x38,K[44],P[94],V),P[93],V),H.add(K[45],H.mul(K[46],V.call(x32.value,[H.add(x31,K[47],P[98],V)],P[97]),P[96],V),P[95],V),H.sub(H.mul(K[48],V.call(x32.value,[H.add(x31,K[49],P[102],V)],P[101]),P[100],V),K[50],P[99],V),H.sub(H.mul(K[51],V.call(x32.value,[H.add(x31,K[52],P[106],V)],P[105]),P[104],V),K[53],P[103],V)];return null;}),false,P[10]);V.cost(1,P[11]);x11=H.bind(V,"星尘",V.call(x28.value,[H.bin("..",K[54],K[55],P[108],V),H.read(x10,"星尘点",P[10])],P[107]),false,P[11]);V.cost(1,P[12]);x12=H.bind(V,"点亮",H.fn("点亮",["x","y","r","颜色"],(x41,x42,x43,x44)=>{V.cost(1,P[109]);V.call(x45.value,[x41,x42,H.mul(K[56],x43,P[111],V),x44],P[110]);V.cost(1,P[112]);V.call(x46.value,[x41,x42,x43,"#fff6f6",K[57]],P[113]);V.cost(1,P[115]);V.call(x47.value,[x41,x42,H.mul(x43,K[58],P[117],V),"#ffffff"],P[116]);return null;}),false,P[12]);V.cost(1,P[13]);x13=H.bind(V,"夜空",H.fn("夜空",[],()=>{V.cost(1,P[119]);V.call(x48.value,["#09051c","#070819"],P[120]);V.cost(1,P[123]);V.call(x45.value,[K[59],K[60],K[61],"#90247352"],P[124]);V.cost(1,P[126]);V.call(x45.value,[K[62],K[63],K[64],"#5c267350"],P[127]);V.cost(1,P[129]);V.call(x45.value,[K[65],K[66],K[67],"#8d10432f"],P[130]);V.cost(1,P[132]);V.call(x45.value,[K[68],K[69],K[70],"#4921a62b"],P[133]);V.cost(1,P[135]);V.call(x45.value,[K[71],K[72],K[73],"#1b247d4b"],P[136]);V.cost(1,P[138]);{const x49=H.range(V,K[74],K[75],P[139]);for(let x50=0;x50<x49.size;x50++){const x51=x49.start+x50*x49.step;V.cost(2,P[138]);V.cost(1,P[140]);const x53=H.mul(V.call(x32.value,[H.add(x51,K[76],P[143],V)],P[142]),x52.value,P[141],V);V.cost(1,P[144]);const x55=H.rem(H.add(H.sub(H.mul(V.call(x32.value,[H.add(x51,K[77],P[150],V)],P[149]),K[78],P[148],V),H.mul(x54.value,H.add(K[79],H.mul(V.call(x32.value,[x51],P[154]),K[80],P[153],V),P[152],V),P[151],V),P[147],V),K[81],P[146],V),K[82],P[145],V);V.cost(1,P[155]);const x56=V.call(x32.value,[H.add(x51,K[83],P[157],V)],P[156]);V.cost(1,P[158]);const x57=H.add(K[84],H.mul(K[85],V.call(x24.value,[H.add(H.mul(x54.value,K[86],P[163],V),H.mul(x51,K[87],P[164],V),P[162],V)],P[161]),P[160],V),P[159],V);V.cost(1,P[165]);V.call(x47.value,[x53,x55,H.add(K[88],H.mul(K[89],H.bin("^",x56,K[90],P[169],V),P[168],V),P[167],V),V.call(x58.value,[H.add(K[91],H.mul(K[92],x56,P[172],V),P[171],V),K[93],K[94],x57],P[170])],P[166]);V.cost(1,P[173]);if(H.truth(H.gt(x56,K[95],P[174],V),P[173])){V.cost(1,P[175]);V.call(H.read(x12,"点亮",P[12]),[x53,x55,H.add(K[96],H.mul(x57,K[97],P[178],V),P[177],V),"#ac86ff6a"],P[176]);}}}return null;}),false,P[13]);V.cost(1,P[14]);x14=H.bind(V,"水光",H.fn("水光",["脉冲"],(x59)=>{V.cost(1,P[180]);V.call(x45.value,[K[98],K[99],K[100],"#fa245531"],P[181]);V.cost(1,P[183]);{const x60=H.range(V,K[101],K[102],P[184]);for(let x61=0;x61<x60.size;x61++){const x62=x60.start+x61*x60.step;V.cost(2,P[183]);V.cost(1,P[185]);const x63=V.call(x32.value,[H.add(x62,K[103],P[187],V)],P[186]);V.cost(1,P[188]);const x64=H.add(K[104],H.mul(H.sub(V.call(x32.value,[x62],P[192]),K[105],P[191],V),H.add(K[106],H.mul(K[107],x63,P[194],V),P[193],V),P[190],V),P[189],V);V.cost(1,P[195]);const x65=H.add(H.add(K[108],H.mul(x63,K[109],P[198],V),P[197],V),H.mul(K[110],V.call(x24.value,[H.add(H.mul(x54.value,K[111],P[202],V),x62,P[201],V)],P[200]),P[199],V),P[196],V);V.cost(1,P[203]);const x66=H.mul(H.bin("^",H.sub(K[112],x63,P[206],V),K[113],P[205],V),H.add(K[114],H.mul(K[115],V.call(x32.value,[H.add(x62,K[116],P[210],V)],P[209]),P[208],V),P[207],V),P[204],V);V.cost(1,P[211]);V.call(x67.value,[x64,x65,H.add(x64,H.mul(V.call(x32.value,[H.add(x62,K[117],P[216],V)],P[215]),K[118],P[214],V),P[213],V),x65,V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[119],P[218],V),K[120],K[121],x66],P[217]),H.add(K[122],V.call(x32.value,[H.add(x62,K[123],P[221],V)],P[220]),P[219],V)],P[212]);}}V.cost(1,P[222]);{const x68=H.range(V,K[124],K[125],P[223]);for(let x69=0;x69<x68.size;x69++){const x70=x68.start+x69*x68.step;V.cost(2,P[222]);V.cost(1,P[224]);const x71=H.rem(H.add(H.mul(x54.value,K[126],P[227],V),H.mul(x70,K[127],P[228],V),P[226],V),K[128],P[225],V);V.cost(1,P[229]);V.call(x72.value,[K[129],K[130],H.add(K[131],H.mul(K[132],x71,P[232],V),P[231],V),H.add(K[133],H.mul(K[134],x71,P[234],V),P[233],V),K[135],V.call(x58.value,[H.sub(H.read(x1,"色相",P[1]),K[136],P[236],V),K[137],K[138],H.mul(H.bin("^",H.sub(K[139],x71,P[239],V),K[140],P[238],V),K[141],P[237],V)],P[235]),K[142]],P[230]);}}V.cost(1,P[240]);V.call(x67.value,[K[143],K[144],K[145],K[146],"#ff549249",K[147]],P[241]);V.cost(1,P[243]);V.call(x67.value,[K[148],K[149],K[150],K[151],"#ffd9e285",K[152]],P[244]);V.cost(1,P[246]);V.call(x45.value,[K[153],K[154],H.add(K[155],H.mul(K[156],x59,P[249],V),P[248],V),"#fff2be60"],P[247]);return null;}),false,P[14]);V.cost(1,P[15]);x15=H.bind(V,"流线",H.fn("流线",["点","层","拍"],(x73,x74,x75)=>{V.cost(1,P[251]);const x76=H.get(V,x73,K[157],P[252]);V.cost(1,P[253]);const x77=H.add(H.mul(K[158],V.call(x24.value,[H.add(H.add(H.mul(K[159],x76,P[259],V),H.mul(x54.value,K[160],P[260],V),P[258],V),H.mul(x74,K[161],P[261],V),P[257],V)],P[256]),P[255],V),H.mul(K[162],V.call(x24.value,[H.add(H.sub(H.mul(K[163],x76,P[266],V),H.mul(x54.value,K[164],P[267],V),P[265],V),H.mul(x74,K[165],P[268],V),P[264],V)],P[263]),P[262],V),P[254],V);V.cost(1,P[269]);const x78=H.add(H.sub(K[166],H.mul(x74,K[167],P[272],V),P[271],V),x77,P[270],V);V.cost(1,P[273]);return [H.add(H.add(K[168],H.read(x7,"横移",P[7]),P[275],V),H.mul(H.mul(H.get(V,x73,K[169],P[278]),x75,P[277],V),x78,P[276],V),P[274],V),H.add(H.add(K[170],H.read(x8,"纵移",P[8]),P[280],V),H.mul(H.mul(H.get(V,x73,K[171],P[283]),x75,P[282],V),x78,P[281],V),P[279],V)];return null;}),false,P[15]);V.cost(1,P[16]);x16=H.bind(V,"心光",H.fn("心光",["拍"],(x79)=>{V.cost(1,P[284]);const x81=V.call(x28.value,[H.read(x5,"轮廓",P[5]),H.fn("匿名函数",["p"],(x80)=>{return [H.add(H.add(K[172],H.read(x7,"横移",P[7]),P[287],V),H.mul(H.get(V,x80,K[173],P[289]),x79,P[288],V),P[286],V),H.add(H.add(K[174],H.read(x8,"纵移",P[8]),P[291],V),H.mul(H.get(V,x80,K[175],P[293]),x79,P[292],V),P[290],V)];})],P[285]);V.cost(1,P[294]);V.call(x82.value,[x81,V.call(x58.value,[H.sub(H.read(x1,"色相",P[1]),K[176],P[297],V),K[177],K[178],K[179]],P[296])],P[295]);V.cost(1,P[298]);V.call(x45.value,[H.add(K[180],H.read(x7,"横移",P[7]),P[300],V),H.add(K[181],H.read(x8,"纵移",P[8]),P[301],V),K[182],V.call(x58.value,[H.sub(H.read(x1,"色相",P[1]),K[183],P[303],V),K[184],K[185],K[186]],P[302])],P[299]);V.cost(1,P[304]);V.call(x45.value,[H.add(K[187],H.read(x7,"横移",P[7]),P[306],V),H.add(K[188],H.read(x8,"纵移",P[8]),P[307],V),K[189],V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[190],P[309],V),K[191],K[192],K[193]],P[308])],P[305]);V.cost(1,P[310]);V.call(x45.value,[H.add(K[194],H.read(x7,"横移",P[7]),P[312],V),H.add(K[195],H.read(x8,"纵移",P[8]),P[313],V),K[196],V.call(x58.value,[H.sub(H.read(x1,"色相",P[1]),K[197],P[315],V),K[198],K[199],K[200]],P[314])],P[311]);V.cost(1,P[316]);{const x83=H.seq(V,x81,P[316]);for(let x84=0;x84<x83.length;x84++){const x85=x83[x84];V.cost(2,P[316]);V.cost(1,P[317]);V.call(x45.value,[H.get(V,x85,K[201],P[319]),H.get(V,x85,K[202],P[320]),K[203],V.call(x58.value,[H.read(x1,"色相",P[1]),K[204],K[205],K[206]],P[321])],P[318]);V.cost(1,P[322]);V.call(x45.value,[H.get(V,x85,K[207],P[324]),H.get(V,x85,K[208],P[325]),K[209],V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[210],P[327],V),K[211],K[212],K[213]],P[326])],P[323]);}}V.cost(1,P[328]);V.call(x86.value,[x81,V.call(x58.value,[H.read(x1,"色相",P[1]),K[214],K[215],K[216]],P[330]),K[217]],P[329]);V.cost(1,P[331]);V.call(x86.value,[x81,V.call(x58.value,[H.read(x1,"色相",P[1]),K[218],K[219],K[220]],P[333]),K[221]],P[332]);V.cost(1,P[334]);V.call(x86.value,[x81,"#ffe7c9df",K[222]],P[335]);V.cost(1,P[337]);{const x87=H.range(V,K[223],K[224],P[338]);for(let x88=0;x88<x87.size;x88++){const x89=x87.start+x88*x87.step;V.cost(2,P[337]);V.cost(1,P[339]);const x91=V.call(x28.value,[H.read(x5,"轮廓",P[5]),H.fn("匿名函数",["p"],(x90)=>{return V.call(H.read(x15,"流线",P[15]),[x90,x89,x79],P[341]);})],P[340]);V.cost(1,P[342]);V.call(x86.value,[x91,V.call(x58.value,[H.add(H.sub(H.read(x1,"色相",P[1]),K[225],P[346],V),H.mul(x89,K[226],P[347],V),P[345],V),K[227],H.add(K[228],H.mul(x89,K[229],P[349],V),P[348],V),H.sub(K[230],H.mul(x89,K[231],P[351],V),P[350],V)],P[344]),K[232]],P[343]);}}return null;}),false,P[16]);V.cost(1,P[17]);x17=H.bind(V,"波形",V.call(x28.value,[H.bin("..",K[233],K[234],P[353],V),H.fn("匿名函数",["i"],(x92)=>{return [H.mul(x92,K[235],P[354],V),H.mul(H.sub(x92,K[236],P[356],V),K[237],P[355],V),V.call(x24.value,[H.div(H.mul(x92,x30.value,P[359],V),K[238],P[358],V)],P[357])];})],P[352]),false,P[17]);V.cost(1,P[18]);x18=H.bind(V,"星云",H.fn("星云",["比例"],(x93)=>{V.cost(1,P[360]);{const x94=H.range(V,K[239],K[240],P[361]);for(let x95=0;x95<x94.size;x95++){const x96=x94.start+x95*x94.step;V.cost(2,P[360]);V.cost(1,P[362]);const x97=H.add(H.mul(x54.value,K[241],P[364],V),H.mul(x96,K[242],P[365],V),P[363],V);V.cost(1,P[366]);const x99=V.call(x28.value,[H.read(x17,"波形",P[17]),H.fn("匿名函数",["p"],(x98)=>{return [H.add(H.add(K[243],H.read(x7,"横移",P[7]),P[369],V),H.mul(H.get(V,x98,K[244],P[371]),x93,P[370],V),P[368],V),H.add(H.add(K[245],H.read(x8,"纵移",P[8]),P[373],V),H.mul(x93,H.sub(H.mul(H.get(V,x98,K[246],P[377]),H.add(H.add(H.add(H.mul(K[247],V.call(x24.value,[H.add(H.get(V,x98,K[248],P[384]),x97,P[383],V)],P[382]),P[381],V),H.mul(K[249],V.call(x24.value,[H.add(H.mul(H.get(V,x98,K[250],P[389]),K[251],P[388],V),H.mul(x54.value,K[252],P[390],V),P[387],V)],P[386]),P[385],V),P[380],V),H.mul(H.sub(x96,K[253],P[392],V),K[254],P[391],V),P[379],V),K[255],P[378],V),P[376],V),K[256],P[375],V),P[374],V),P[372],V)];})],P[367]);V.cost(1,P[393]);V.call(x86.value,[x99,V.call(x58.value,[H.add(H.sub(H.read(x1,"色相",P[1]),K[257],P[397],V),H.mul(K[258],x96,P[398],V),P[396],V),K[259],K[260],K[261]],P[395]),K[262]],P[394]);}}return null;}),false,P[18]);V.cost(1,P[19]);x19=H.bind(V,"撒星",H.fn("撒星",["拍","散开"],(x100,x101)=>{V.cost(1,P[399]);const x102=H.add(K[263],H.read(x7,"横移",P[7]),P[400],V);V.cost(1,P[401]);const x103=H.add(K[264],H.read(x8,"纵移",P[8]),P[402],V);V.cost(1,P[403]);const x104=V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[265],P[405],V),K[266],K[267],K[268]],P[404]);V.cost(1,P[406]);const x105=V.call(x58.value,[H.sub(H.read(x1,"色相",P[1]),K[269],P[408],V),K[270],K[271],K[272]],P[407]);V.cost(1,P[409]);const x106=V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[273],P[411],V),K[274],K[275],K[276]],P[410]);V.cost(1,P[412]);{const x107=H.seq(V,H.read(x11,"星尘",P[11]),P[412]);for(let x108=0;x108<x107.length;x108++){const x109=x107[x108];V.cost(2,P[412]);V.cost(1,P[413]);const x110=H.add(K[277],H.mul(K[278],V.call(x24.value,[H.add(H.get(V,x109,K[279],P[418]),H.mul(x54.value,K[280],P[419],V),P[417],V)],P[416]),P[415],V),P[414],V);V.cost(1,P[420]);const x111=H.add(H.add(x100,H.mul(K[281],x110,P[423],V),P[422],V),H.mul(H.mul(x101,H.get(V,x109,K[282],P[426]),P[425],V),K[283],P[424],V),P[421],V);V.cost(1,P[427]);const x112=H.add(H.mul(H.get(V,x109,K[284],P[430]),x111,P[429],V),H.mul(H.add(K[285],x101,P[432],V),H.get(V,x109,K[286],P[433]),P[431],V),P[428],V);V.cost(1,P[434]);const x113=H.add(H.mul(H.get(V,x109,K[287],P[437]),x111,P[436],V),H.mul(H.add(K[288],x101,P[439],V),H.get(V,x109,K[289],P[440]),P[438],V),P[435],V);V.cost(1,P[441]);const x114=H.mul(x110,H.get(V,x109,K[290],P[443]),P[442],V);V.cost(1,P[444]);V.call(x47.value,[H.add(x102,x112,P[446],V),H.add(x103,x113,P[447],V),x114,x104],P[445]);V.cost(1,P[448]);V.call(x47.value,[H.add(H.sub(x102,x112,P[451],V),H.get(V,x109,K[291],P[452]),P[450],V),H.add(H.add(x103,H.mul(x113,K[292],P[455],V),P[454],V),H.get(V,x109,K[293],P[456]),P[453],V),H.sub(K[294],H.mul(x114,K[295],P[458],V),P[457],V),x105],P[449]);V.cost(1,P[459]);V.call(x47.value,[H.add(x102,H.mul(x112,H.get(V,x109,K[296],P[463]),P[462],V),P[461],V),H.add(x103,H.mul(x113,H.get(V,x109,K[297],P[466]),P[465],V),P[464],V),H.add(K[298],H.mul(K[299],x114,P[468],V),P[467],V),x106],P[460]);V.cost(1,P[469]);if(H.truth(H.gt(H.get(V,x109,K[300],P[471]),K[301],P[470],V),P[469])){V.cost(1,P[472]);V.call(H.read(x12,"点亮",P[12]),[H.add(x102,x112,P[474],V),H.add(x103,x113,P[475],V),H.add(K[302],H.mul(x110,K[303],P[477],V),P[476],V),"#ff826aad"],P[473]);}}}return null;}),false,P[19]);V.cost(1,P[20]);x20=H.bind(V,"环点",H.fn("环点",["t"],(x115)=>{V.cost(1,P[479]);const x116=H.mul(K[304],V.call(x26.value,[x115],P[481]),P[480],V);V.cost(1,P[482]);const x117=H.mul(K[305],V.call(x24.value,[x115],P[484]),P[483],V);V.cost(1,P[485]);return [H.add(H.add(K[306],H.mul(x116,K[307],P[488],V),P[487],V),H.mul(x117,K[308],P[489],V),P[486],V),H.add(H.sub(K[309],H.mul(x116,K[310],P[492],V),P[491],V),H.mul(x117,K[311],P[493],V),P[490],V)];return null;}),false,P[20]);V.cost(1,P[21]);x21=H.bind(V,"轨道",V.call(x28.value,[H.bin("..",K[312],K[313],P[495],V),H.fn("匿名函数",["i"],(x118)=>{return V.call(H.read(x20,"环点",P[20]),[H.div(H.mul(x118,x30.value,P[498],V),K[314],P[497],V)],P[496]);})],P[494]),false,P[21]);V.cost(1,P[22]);x22=H.bind(V,"星环",H.fn("星环",["起点","终点","透明"],(x119,x120,x121)=>{V.cost(1,P[499]);if(H.truth(H.eq(x119,K[315],P[500],V),P[499])){V.cost(1,P[501]);const x123=V.call(x28.value,[H.bin("..",K[316],K[317],P[503],V),H.fn("匿名函数",["i"],(x122)=>{return H.get(V,H.read(x21,"轨道",P[21]),x122,P[504]);})],P[502]);V.cost(1,P[505]);V.call(x86.value,[x123,V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[318],P[508],V),K[319],K[320],K[321]],P[507]),K[322]],P[506]);V.cost(1,P[509]);V.call(x86.value,[x123,V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[323],P[512],V),K[324],K[325],K[326]],P[511]),K[327]],P[510]);}V.cost(1,P[513]);V.call(x86.value,[V.call(x28.value,[H.bin("..",x119,x120,P[516],V),H.fn("匿名函数",["i"],(x124)=>{return H.get(V,H.read(x21,"轨道",P[21]),x124,P[517]);})],P[515]),V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[328],P[519],V),K[329],K[330],H.mul(K[331],x121,P[520],V)],P[518]),K[332]],P[514]);V.cost(1,P[521]);{const x125=H.range(V,x119,x120,P[522]);for(let x126=0;x126<x125.size;x126++){const x127=x125.start+x126*x125.step;V.cost(2,P[521]);V.cost(1,P[523]);const x128=H.div(H.mul(x127,x30.value,P[525],V),K[333],P[524],V);V.cost(1,P[526]);const x129=H.get(V,H.read(x21,"轨道",P[21]),x127,P[527]);V.cost(1,P[528]);const x130=H.add(H.get(V,x129,K[334],P[530]),H.mul(K[335],V.call(x24.value,[H.add(H.mul(K[336],x128,P[534],V),x54.value,P[533],V)],P[532]),P[531],V),P[529],V);V.cost(1,P[535]);const x131=H.add(H.get(V,x129,K[337],P[537]),H.mul(K[338],V.call(x26.value,[H.add(H.mul(K[339],x128,P[541],V),x54.value,P[540],V)],P[539]),P[538],V),P[536],V);V.cost(1,P[542]);const x132=H.bin("^",H.add(K[340],H.mul(K[341],V.call(x26.value,[H.sub(x128,H.mul(x54.value,K[342],P[548],V),P[547],V)],P[546]),P[545],V),P[544],V),K[343],P[543],V);V.cost(1,P[549]);V.call(x47.value,[x130,x131,H.add(K[344],H.mul(K[345],x132,P[552],V),P[551],V),V.call(x58.value,[H.add(H.read(x1,"色相",P[1]),K[346],P[554],V),K[347],K[348],H.mul(x121,H.add(K[349],H.mul(K[350],x132,P[557],V),P[556],V),P[555],V)],P[553])],P[550]);V.cost(1,P[558]);if(H.truth(H.eq(H.rem(x127,K[351],P[560],V),K[352],P[559],V),P[558])){V.cost(1,P[561]);V.call(H.read(x12,"点亮",P[12]),[x130,x131,H.add(K[353],H.mul(x132,K[354],P[564],V),P[563],V),"#ffb26c4d"],P[562]);}}}V.cost(1,P[566]);const x133=H.rem(H.mul(x54.value,K[355],P[568],V),H.mul(K[356],x30.value,P[569],V),P[567],V);V.cost(1,P[570]);if(H.truth((H.truth(H.gte(x133,H.div(H.mul(x119,x30.value,P[574],V),K[357],P[573],V),P[572],V),P[571])&&H.truth(H.lt(x133,H.div(H.mul(H.add(x120,K[358],P[578],V),x30.value,P[577],V),K[359],P[576],V),P[575],V),P[571])),P[570])){V.cost(1,P[579]);const x134=V.call(H.read(x20,"环点",P[20]),[x133],P[580]);V.cost(1,P[581]);V.call(H.read(x12,"点亮",P[12]),[H.get(V,x134,K[360],P[583]),H.get(V,x134,K[361],P[584]),K[362],"#ffac709a"],P[582]);}return null;}),false,P[22]);return ()=>{V.cost(1,P[586]);if(H.truth(x135.value,P[586])){V.cost(1,P[587]);x6.value=K[363];}V.cost(1,P[588]);x6.value=V.call(x136.value,[K[364],H.sub(H.read(x6,"爆发",P[6]),H.div(x137.value,K[365],P[591],V),P[590],V)],P[589]);V.cost(1,P[592]);const x138=H.mul(H.mul(K[366],H.sub(K[367],H.read(x6,"爆发",P[6]),P[595],V),P[594],V),H.bin("^",H.read(x6,"爆发",P[6]),K[368],P[596],V),P[593],V);V.cost(1,P[597]);let x139=K[369];V.cost(1,P[598]);let x140=K[370];V.cost(1,P[599]);if(H.truth(x141.value,P[599])){V.cost(1,P[600]);x139=V.call(x142.value,[H.mul(H.sub(x143.value,K[371],P[603],V),K[372],P[602],V),H.unary(K[373],true,P[604]),K[374]],P[601]);V.cost(1,P[605]);x140=V.call(x142.value,[H.mul(H.sub(x144.value,K[375],P[608],V),K[376],P[607],V),H.unary(K[377],true,P[609]),K[378]],P[606]);}V.cost(1,P[610]);const x146=H.mul(H.sub(x139,H.read(x7,"横移",P[7]),P[612],V),V.call(x145.value,[K[379],H.mul(x137.value,K[380],P[614],V)],P[613]),P[611],V);x7.value=H.add(H.read(x7,"横移",P[7]),x146,P[610],V);V.cost(1,P[615]);const x147=H.mul(H.sub(x140,H.read(x8,"纵移",P[8]),P[617],V),V.call(x145.value,[K[381],H.mul(x137.value,K[382],P[619],V)],P[618]),P[616],V);x8.value=H.add(H.read(x8,"纵移",P[8]),x147,P[615],V);V.cost(1,P[620]);x9.value=H.rem(H.add(H.read(x9,"心跳",P[9]),H.div(H.mul(x137.value,H.read(x0,"心率",P[0]),P[624],V),K[383],P[623],V),P[622],V),K[384],P[621],V);V.cost(1,P[625]);const x148=H.mul(H.mul(H.read(x9,"心跳",P[9]),K[385],P[627],V),x30.value,P[626],V);V.cost(1,P[628]);const x149=H.add(H.bin("^",H.add(K[386],H.mul(K[387],V.call(x26.value,[x148],P[633]),P[632],V),P[631],V),K[388],P[630],V),H.mul(K[389],H.bin("^",H.add(K[390],H.mul(K[391],V.call(x26.value,[H.sub(x148,K[392],P[639],V)],P[638]),P[637],V),P[636],V),K[393],P[635],V),P[634],V),P[629],V);V.cost(1,P[640]);const x150=H.add(H.add(K[394],H.mul(K[395],x149,P[643],V),P[642],V),H.mul(K[396],x138,P[644],V),P[641],V);V.cost(1,P[645]);V.call(H.read(x13,"夜空",P[13]),[],P[646]);V.cost(1,P[647]);V.call(H.read(x14,"水光",P[14]),[x149],P[648]);V.cost(1,P[649]);V.call(H.read(x22,"星环",P[22]),[K[397],K[398],K[399]],P[650]);V.cost(1,P[651]);V.call(H.read(x16,"心光",P[16]),[x150],P[652]);V.cost(1,P[653]);V.call(H.read(x18,"星云",P[18]),[x150],P[654]);V.cost(1,P[655]);V.call(H.read(x19,"撒星",P[19]),[x150,x138],P[656]);V.cost(1,P[657]);V.call(H.read(x22,"星环",P[22]),[K[400],K[401],K[402]],P[658]);};});})([72,48,116,343,180,360,16,3,5,2,2,3,4,13,10.9,10.1,24,0,92,46,0,0,0,0,0.11,2,0.24,2,0.23,1.014,0.96,2.14,0.06,0.37,0.5,0.57,2,0.7,10.9,10.1,24,74,74,0.36,4,0.89,0.36,0.55,29,0.87,14,27,0.17,13,1,804,6,0.08,0.22,272,192,297,508,147,250,370,320,276,118,310,247,613,265,250,1,158,0.2,0.4,472,2,6,472000,472,0.1,0.45,0.4,1.9,3,0.22,1.08,4,240,112,98,83,0.974,2.4,2,360,407,96,1,72,0.39,360,0.5,104,340,400,54,2,2,1,2,0.05,0.22,0.15,0.5,33,13,92,69,0.3,0.55,1,4,0.59,0.25,1,360,406,12,133,1,10,0,5,98,74,1,2,0.6,1,316,405,404,405,3,341,405,379,405,0.85,360,405,24,14,2,0.056,3,1.15,0.62,0.029,7,1.8,0.71,1,0.016,360,0,215,1,360,0,215,1,7,93,42,0.28,270,161,142,10,100,56,0.39,457,155,128,15,100,59,0.42,360,300,146,47,100,55,0.5,0,1,42,100,56,0.23,0,1,18,16,100,65,0.51,100,60,0.24,9,100,69,0.54,4,1.22,0,6,22,6.7,100,76,1.95,0.36,0.013,0.66,0,40,0.16,20,8.45,40,0,4,0.72,0.19,360,1,215,2,33,0,17,0,0.55,0.48,2,3.5,37,37,19,9,100,79,0.27,0.6,360,215,18,100,91,0.89,24,100,79,0.78,28,100,86,0.84,0.8,0.59,2,2.8,0.019,5,0.82,0,0.11,3,1,0.11,4,6,8,0.96,9,1.06,0.49,7,7,0.32,0.25,5,0.954,1,3.4,260,52,360,0.948,0.318,229,0.318,0.948,0,231,116,0,0,116,36,100,63,0.07,6,39,100,75,0.18,2.5,25,100,84,0.33,0.66,116,0,4,7,1,1.7,6,0.5,0.5,0.75,8,0.36,0.84,32,100,83,0.36,0.64,23,0,1.4,3.6,0.75,2,116,1,116,0,1,10,1,0,1.38,6.75,1,2,0,0,360,0.24,68,68,215,0.18,20,21,1,7,1,7,60,1,2,0.5,0.5,13,0.52,0.5,0.5,1.74,19,0.988,0.074,0.026,116,231,0.65,0,115,1],[{"line":2,"col":1},{"line":3,"col":1},{"line":6,"col":1},{"line":7,"col":1},{"line":8,"col":1},{"line":9,"col":1},{"line":10,"col":1},{"line":11,"col":1},{"line":12,"col":1},{"line":13,"col":1},{"line":16,"col":1},{"line":27,"col":1},{"line":28,"col":1},{"line":33,"col":1},{"line":49,"col":1},{"line":66,"col":1},{"line":72,"col":1},{"line":90,"col":1},{"line":91,"col":1},{"line":101,"col":1},{"line":119,"col":1},{"line":124,"col":1},{"line":125,"col":1},{"line":6,"col":15},{"line":6,"col":22},{"line":6,"col":19},{"line":7,"col":48},{"line":7,"col":38},{"line":7,"col":24},{"line":7,"col":14},{"line":7,"col":18},{"line":7,"col":20},{"line":7,"col":28},{"line":7,"col":32},{"line":7,"col":34},{"line":7,"col":42},{"line":7,"col":44},{"line":7,"col":53},{"line":7,"col":57},{"line":8,"col":20},{"line":8,"col":16},{"line":8,"col":41},{"line":8,"col":34},{"line":8,"col":30},{"line":9,"col":10},{"line":9,"col":12},{"line":9,"col":26},{"line":9,"col":33},{"line":9,"col":29},{"line":17,"col":3},{"line":17,"col":25},{"line":17,"col":21},{"line":17,"col":12},{"line":17,"col":14},{"line":18,"col":3},{"line":18,"col":12},{"line":18,"col":18},{"line":18,"col":21},{"line":18,"col":23},{"line":19,"col":3},{"line":19,"col":12},{"line":19,"col":14},{"line":20,"col":3},{"line":20,"col":33},{"line":20,"col":16},{"line":20,"col":23},{"line":20,"col":27},{"line":20,"col":40},{"line":20,"col":53},{"line":20,"col":45},{"line":20,"col":47},{"line":21,"col":3},{"line":21,"col":25},{"line":21,"col":21},{"line":21,"col":12},{"line":21,"col":14},{"line":22,"col":3},{"line":22,"col":12},{"line":22,"col":14},{"line":23,"col":3},{"line":23,"col":19},{"line":23,"col":14},{"line":23,"col":11},{"line":24,"col":3},{"line":24,"col":24},{"line":24,"col":20},{"line":24,"col":15},{"line":24,"col":12},{"line":25,"col":3},{"line":25,"col":23},{"line":25,"col":19},{"line":25,"col":34},{"line":25,"col":30},{"line":25,"col":47},{"line":25,"col":50},{"line":25,"col":58},{"line":25,"col":63},{"line":25,"col":66},{"line":25,"col":68},{"line":25,"col":89},{"line":25,"col":78},{"line":25,"col":81},{"line":25,"col":83},{"line":25,"col":107},{"line":25,"col":96},{"line":25,"col":99},{"line":25,"col":101},{"line":27,"col":10},{"line":27,"col":12},{"line":29,"col":3},{"line":29,"col":5},{"line":29,"col":11},{"line":30,"col":3},{"line":30,"col":5},{"line":30,"col":12},{"line":31,"col":3},{"line":31,"col":4},{"line":31,"col":10},{"line":31,"col":16},{"line":34,"col":3},{"line":34,"col":5},{"line":34,"col":6},{"line":34,"col":16},{"line":35,"col":3},{"line":35,"col":5},{"line":35,"col":18},{"line":36,"col":3},{"line":36,"col":5},{"line":36,"col":18},{"line":37,"col":3},{"line":37,"col":5},{"line":37,"col":18},{"line":38,"col":3},{"line":38,"col":5},{"line":38,"col":18},{"line":39,"col":3},{"line":39,"col":5},{"line":39,"col":18},{"line":40,"col":3},{"line":40,"col":11},{"line":41,"col":5},{"line":41,"col":20},{"line":41,"col":13},{"line":41,"col":15},{"line":42,"col":5},{"line":42,"col":53},{"line":42,"col":43},{"line":42,"col":26},{"line":42,"col":21},{"line":42,"col":14},{"line":42,"col":16},{"line":42,"col":30},{"line":42,"col":33},{"line":42,"col":39},{"line":42,"col":36},{"line":43,"col":5},{"line":43,"col":13},{"line":43,"col":15},{"line":44,"col":5},{"line":44,"col":17},{"line":44,"col":23},{"line":44,"col":27},{"line":44,"col":35},{"line":44,"col":30},{"line":44,"col":38},{"line":45,"col":5},{"line":45,"col":6},{"line":45,"col":15},{"line":45,"col":20},{"line":45,"col":22},{"line":45,"col":27},{"line":45,"col":31},{"line":45,"col":35},{"line":46,"col":5},{"line":46,"col":10},{"line":46,"col":20},{"line":46,"col":22},{"line":46,"col":30},{"line":46,"col":33},{"line":46,"col":36},{"line":50,"col":3},{"line":50,"col":5},{"line":50,"col":17},{"line":51,"col":3},{"line":51,"col":11},{"line":52,"col":5},{"line":52,"col":13},{"line":52,"col":15},{"line":53,"col":5},{"line":53,"col":15},{"line":53,"col":28},{"line":53,"col":23},{"line":53,"col":20},{"line":53,"col":33},{"line":53,"col":37},{"line":54,"col":5},{"line":54,"col":22},{"line":54,"col":15},{"line":54,"col":18},{"line":54,"col":25},{"line":54,"col":28},{"line":54,"col":33},{"line":54,"col":31},{"line":55,"col":5},{"line":55,"col":20},{"line":55,"col":17},{"line":55,"col":14},{"line":55,"col":27},{"line":55,"col":32},{"line":55,"col":35},{"line":55,"col":37},{"line":56,"col":5},{"line":56,"col":6},{"line":56,"col":12},{"line":56,"col":22},{"line":56,"col":15},{"line":56,"col":17},{"line":56,"col":30},{"line":56,"col":33},{"line":56,"col":50},{"line":56,"col":53},{"line":56,"col":55},{"line":58,"col":3},{"line":58,"col":11},{"line":59,"col":5},{"line":59,"col":29},{"line":59,"col":20},{"line":59,"col":14},{"line":59,"col":23},{"line":60,"col":5},{"line":60,"col":7},{"line":60,"col":18},{"line":60,"col":22},{"line":60,"col":26},{"line":60,"col":29},{"line":60,"col":36},{"line":60,"col":39},{"line":60,"col":56},{"line":60,"col":53},{"line":60,"col":50},{"line":62,"col":3},{"line":62,"col":4},{"line":62,"col":21},{"line":63,"col":3},{"line":63,"col":4},{"line":63,"col":21},{"line":64,"col":3},{"line":64,"col":5},{"line":64,"col":16},{"line":64,"col":19},{"line":64,"col":23},{"line":67,"col":3},{"line":67,"col":10},{"line":68,"col":3},{"line":68,"col":44},{"line":68,"col":15},{"line":68,"col":19},{"line":68,"col":34},{"line":68,"col":24},{"line":68,"col":21},{"line":68,"col":28},{"line":68,"col":37},{"line":68,"col":52},{"line":68,"col":56},{"line":68,"col":70},{"line":68,"col":61},{"line":68,"col":58},{"line":68,"col":65},{"line":68,"col":73},{"line":69,"col":3},{"line":69,"col":22},{"line":69,"col":12},{"line":69,"col":15},{"line":70,"col":3},{"line":70,"col":16},{"line":70,"col":11},{"line":70,"col":24},{"line":70,"col":22},{"line":70,"col":19},{"line":70,"col":38},{"line":70,"col":33},{"line":70,"col":46},{"line":70,"col":44},{"line":70,"col":41},{"line":73,"col":3},{"line":73,"col":12},{"line":73,"col":29},{"line":73,"col":26},{"line":73,"col":34},{"line":73,"col":31},{"line":73,"col":43},{"line":73,"col":40},{"line":73,"col":48},{"line":73,"col":45},{"line":74,"col":3},{"line":74,"col":6},{"line":74,"col":12},{"line":74,"col":15},{"line":75,"col":3},{"line":75,"col":5},{"line":75,"col":9},{"line":75,"col":16},{"line":75,"col":26},{"line":75,"col":29},{"line":76,"col":3},{"line":76,"col":5},{"line":76,"col":9},{"line":76,"col":16},{"line":76,"col":26},{"line":76,"col":29},{"line":77,"col":3},{"line":77,"col":5},{"line":77,"col":9},{"line":77,"col":16},{"line":77,"col":26},{"line":77,"col":29},{"line":78,"col":3},{"line":79,"col":5},{"line":79,"col":7},{"line":79,"col":9},{"line":79,"col":14},{"line":79,"col":23},{"line":80,"col":5},{"line":80,"col":7},{"line":80,"col":9},{"line":80,"col":14},{"line":80,"col":23},{"line":80,"col":26},{"line":82,"col":3},{"line":82,"col":5},{"line":82,"col":11},{"line":83,"col":3},{"line":83,"col":5},{"line":83,"col":11},{"line":84,"col":3},{"line":84,"col":5},{"line":84,"col":9},{"line":85,"col":3},{"line":85,"col":11},{"line":86,"col":5},{"line":86,"col":14},{"line":86,"col":26},{"line":87,"col":5},{"line":87,"col":7},{"line":87,"col":13},{"line":87,"col":19},{"line":87,"col":16},{"line":87,"col":21},{"line":87,"col":32},{"line":87,"col":34},{"line":87,"col":44},{"line":87,"col":46},{"line":90,"col":10},{"line":90,"col":12},{"line":90,"col":25},{"line":90,"col":38},{"line":90,"col":34},{"line":90,"col":47},{"line":90,"col":51},{"line":90,"col":49},{"line":92,"col":3},{"line":92,"col":11},{"line":93,"col":5},{"line":93,"col":20},{"line":93,"col":14},{"line":93,"col":23},{"line":94,"col":5},{"line":94,"col":14},{"line":95,"col":13},{"line":95,"col":10},{"line":95,"col":18},{"line":95,"col":15},{"line":96,"col":13},{"line":96,"col":10},{"line":96,"col":16},{"line":96,"col":83},{"line":96,"col":22},{"line":96,"col":19},{"line":96,"col":78},{"line":96,"col":66},{"line":96,"col":39},{"line":96,"col":26},{"line":96,"col":29},{"line":96,"col":34},{"line":96,"col":31},{"line":96,"col":43},{"line":96,"col":46},{"line":96,"col":56},{"line":96,"col":51},{"line":96,"col":48},{"line":96,"col":59},{"line":96,"col":73},{"line":96,"col":70},{"line":98,"col":5},{"line":98,"col":7},{"line":98,"col":13},{"line":98,"col":19},{"line":98,"col":16},{"line":98,"col":21},{"line":102,"col":3},{"line":102,"col":13},{"line":103,"col":3},{"line":103,"col":13},{"line":104,"col":3},{"line":104,"col":12},{"line":104,"col":15},{"line":105,"col":3},{"line":105,"col":12},{"line":105,"col":15},{"line":106,"col":3},{"line":106,"col":12},{"line":106,"col":15},{"line":107,"col":3},{"line":108,"col":5},{"line":108,"col":15},{"line":108,"col":21},{"line":108,"col":24},{"line":108,"col":29},{"line":108,"col":26},{"line":108,"col":32},{"line":109,"col":5},{"line":109,"col":24},{"line":109,"col":14},{"line":109,"col":21},{"line":109,"col":33},{"line":109,"col":28},{"line":109,"col":30},{"line":110,"col":5},{"line":110,"col":19},{"line":110,"col":15},{"line":110,"col":12},{"line":110,"col":30},{"line":110,"col":26},{"line":110,"col":32},{"line":111,"col":5},{"line":111,"col":19},{"line":111,"col":15},{"line":111,"col":12},{"line":111,"col":30},{"line":111,"col":26},{"line":111,"col":32},{"line":112,"col":5},{"line":112,"col":12},{"line":112,"col":14},{"line":113,"col":5},{"line":113,"col":6},{"line":113,"col":9},{"line":113,"col":14},{"line":114,"col":5},{"line":114,"col":6},{"line":114,"col":11},{"line":114,"col":9},{"line":114,"col":13},{"line":114,"col":26},{"line":114,"col":19},{"line":114,"col":21},{"line":114,"col":28},{"line":114,"col":36},{"line":114,"col":38},{"line":115,"col":5},{"line":115,"col":6},{"line":115,"col":9},{"line":115,"col":11},{"line":115,"col":13},{"line":115,"col":19},{"line":115,"col":21},{"line":115,"col":23},{"line":115,"col":31},{"line":115,"col":36},{"line":116,"col":5},{"line":116,"col":12},{"line":116,"col":9},{"line":116,"col":21},{"line":116,"col":23},{"line":116,"col":26},{"line":116,"col":31},{"line":116,"col":35},{"line":116,"col":37},{"line":116,"col":42},{"line":120,"col":3},{"line":120,"col":13},{"line":120,"col":17},{"line":121,"col":3},{"line":121,"col":12},{"line":121,"col":16},{"line":122,"col":3},{"line":122,"col":18},{"line":122,"col":10},{"line":122,"col":12},{"line":122,"col":20},{"line":122,"col":39},{"line":122,"col":31},{"line":122,"col":33},{"line":122,"col":41},{"line":124,"col":10},{"line":124,"col":12},{"line":124,"col":26},{"line":124,"col":30},{"line":124,"col":28},{"line":126,"col":3},{"line":126,"col":9},{"line":127,"col":5},{"line":127,"col":14},{"line":127,"col":16},{"line":127,"col":30},{"line":128,"col":5},{"line":128,"col":7},{"line":128,"col":13},{"line":128,"col":16},{"line":129,"col":5},{"line":129,"col":7},{"line":129,"col":13},{"line":129,"col":16},{"line":131,"col":3},{"line":131,"col":5},{"line":131,"col":8},{"line":131,"col":11},{"line":131,"col":24},{"line":131,"col":31},{"line":131,"col":34},{"line":131,"col":49},{"line":132,"col":3},{"line":132,"col":12},{"line":133,"col":5},{"line":133,"col":14},{"line":133,"col":12},{"line":134,"col":5},{"line":134,"col":14},{"line":135,"col":5},{"line":135,"col":17},{"line":135,"col":13},{"line":135,"col":20},{"line":135,"col":23},{"line":135,"col":27},{"line":135,"col":25},{"line":136,"col":5},{"line":136,"col":17},{"line":136,"col":13},{"line":136,"col":22},{"line":136,"col":25},{"line":136,"col":29},{"line":136,"col":27},{"line":137,"col":5},{"line":137,"col":34},{"line":137,"col":15},{"line":137,"col":19},{"line":137,"col":22},{"line":137,"col":24},{"line":137,"col":27},{"line":138,"col":5},{"line":138,"col":6},{"line":138,"col":15},{"line":138,"col":20},{"line":138,"col":25},{"line":138,"col":28},{"line":138,"col":41},{"line":138,"col":47},{"line":138,"col":52},{"line":139,"col":5},{"line":139,"col":13},{"line":139,"col":9},{"line":139,"col":20},{"line":139,"col":22},{"line":139,"col":30},{"line":139,"col":32},{"line":139,"col":37},{"line":141,"col":3},{"line":141,"col":18},{"line":141,"col":12},{"line":141,"col":21},{"line":142,"col":3},{"line":142,"col":20},{"line":142,"col":8},{"line":142,"col":15},{"line":142,"col":13},{"line":142,"col":24},{"line":142,"col":34},{"line":142,"col":32},{"line":142,"col":29},{"line":143,"col":5},{"line":143,"col":14},{"line":144,"col":5},{"line":144,"col":7},{"line":144,"col":10},{"line":144,"col":16},{"line":144,"col":23},{"line":149,"col":3},{"line":149,"col":11},{"line":150,"col":3},{"line":150,"col":10},{"line":150,"col":15},{"line":150,"col":18},{"line":151,"col":3},{"line":151,"col":24},{"line":151,"col":15},{"line":151,"col":19},{"line":151,"col":28},{"line":152,"col":3},{"line":153,"col":3},{"line":154,"col":3},{"line":155,"col":5},{"line":155,"col":12},{"line":155,"col":22},{"line":155,"col":17},{"line":155,"col":28},{"line":156,"col":5},{"line":156,"col":12},{"line":156,"col":22},{"line":156,"col":17},{"line":156,"col":28},{"line":158,"col":3},{"line":158,"col":16},{"line":158,"col":12},{"line":158,"col":19},{"line":158,"col":24},{"line":159,"col":3},{"line":159,"col":16},{"line":159,"col":12},{"line":159,"col":19},{"line":159,"col":24},{"line":160,"col":3},{"line":160,"col":22},{"line":160,"col":11},{"line":160,"col":17},{"line":160,"col":14},{"line":161,"col":3},{"line":161,"col":13},{"line":161,"col":11},{"line":162,"col":3},{"line":162,"col":29},{"line":162,"col":25},{"line":162,"col":14},{"line":162,"col":18},{"line":162,"col":21},{"line":162,"col":35},{"line":162,"col":56},{"line":162,"col":40},{"line":162,"col":44},{"line":162,"col":47},{"line":162,"col":49},{"line":163,"col":3},{"line":163,"col":27},{"line":163,"col":16},{"line":163,"col":23},{"line":163,"col":34},{"line":164,"col":3},{"line":164,"col":5},{"line":165,"col":3},{"line":165,"col":5},{"line":166,"col":3},{"line":166,"col":5},{"line":167,"col":3},{"line":167,"col":5},{"line":168,"col":3},{"line":168,"col":5},{"line":169,"col":3},{"line":169,"col":5},{"line":170,"col":3},{"line":170,"col":5}]))};
   const colors={rose:343,lilac:282,ice:200};
   function play(resume){
     if(resume)stage.play();else stage.pause();

@@ -1,0 +1,54 @@
+{
+  "name": "隐藏伤害",
+  "description": "550 组检查全过。两种扣血方式仍有分歧，你来决定奇数伤害怎么计算。",
+  "files": [
+    "战斗规则.xing",
+    "角色.xing",
+    "三个入口.xing"
+  ],
+  "trials": [
+    {
+      "name": "控制台撞击再撤销",
+      "view": "app",
+      "steps": [
+        {
+          "event": "撞击"
+        },
+        {
+          "undo": true
+        }
+      ],
+      "expect": {
+        "memory": {
+          "护甲": 12
+        },
+        "rev": 2
+      }
+    },
+    {
+      "name": "网页预测",
+      "view": "web",
+      "expect": {
+        "contains": "撞击后剩余 0"
+      }
+    },
+    {
+      "name": "游戏碰撞",
+      "view": "game",
+      "steps": [
+        {
+          "tick": 2,
+          "pointer": {
+            "tap": true
+          }
+        }
+      ],
+      "expect": {
+        "memory": {
+          "护甲": 0
+        }
+      }
+    }
+  ],
+  "demo": "audit"
+}

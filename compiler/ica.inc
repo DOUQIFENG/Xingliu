@@ -41,6 +41,7 @@
         const vars=new Set(b.val.params);
         function walk(e){
           switch(e.op){
+            case 'objective':return;
             case 'literal':if(typeof e.v==='number')return;break;
             case 'id':if(vars.has(e.name))return;
               if(e.name==='待补')issue(e.t,'「'+name+'」尚未补全。','点击推演，或自己补上函数体。');

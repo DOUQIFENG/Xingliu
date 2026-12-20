@@ -3,8 +3,13 @@
   'use strict';
   function renderer(canvas){
     const c=canvas.getContext('2d',{alpha:false});
-    canvas.width=1440;canvas.height=960;
-    c.scale(2,2);c.lineCap='round';c.lineJoin='round';
+    let factor;
+    function resize(ratio){
+      if(factor===ratio)return;
+      factor=ratio;canvas.width=Math.round(720*ratio);canvas.height=Math.round(480*ratio);
+      c.scale(ratio,ratio);c.lineCap='round';c.lineJoin='round';
+    }
+    resize(2);
     const methods={
       background(color){c.fillStyle=color;c.fillRect(0,0,720,480);},
       gradient(a,b){
@@ -43,9 +48,30 @@
       polygon(points,color){c.beginPath();for(const [x,y] of points)c.lineTo(x,y);c.closePath();c.fillStyle=color;c.fill();},
       path(points,color,w=1){if(!w)return;c.beginPath();for(const [x,y] of points)c.lineTo(x,y);c.strokeStyle=color;c.lineWidth=w;c.stroke();}
     };
-    return {emit:(name,values)=>methods[name](...values),clear:()=>methods.background('#0b1020')};
+    return {resize,emit:(name,values)=>methods[name](...values),clear:()=>methods.background('#0b1020')};
   }
 
+  // Only the backing pixel buffer is resized. The logical coordinate system,
+  // simulation state, input semantics and replay stream never depend on quality.
+  function adaptive(target){
+    const levels=[.75,1,1.5,2];
+    let index=3,seconds=0,n=0,miss=0,spare=0,fps=null,switches=0;
+    const report=()=>({target,fps,scale:levels[index],switches});
+    function observe(dt){
+      if(!target)return null;
+      if(!(dt>0)||dt>.25){n=seconds=miss=spare=0;return report();}
+      seconds+=dt;n++;
+      if(n>=24){
+        fps=Math.round(n/seconds*10)/10;seconds=n=0;
+        miss=fps<target*.88?miss+1:0;
+        spare=fps>=target*.98?spare+1:0;
+        const next=miss>=2?Math.max(0,index-1):spare>=4?Math.min(levels.length-1,index+1):index;
+        if(next!==index){index=next;switches++;miss=spare=0;}
+      }
+      return report();
+    }
+    return {observe,report};
+  }
   function stage(canvas,update,onError) {
     let options={},rev=0,storageOK=true;
     const temporary=new Map(),protectedKeys=new Set();
@@ -82,6 +108,7 @@
     const pointer={x:360,y:240,down:false,tap:false};
     const keys=new Set();let tick=0,vm=null,prev=0,playing=false,lastUI=0;
     const draw=renderer(canvas);pointer.keys=keys;
+    let quality=null;
     let audio=null,voices=0;
     function unlock(){
       try{
@@ -123,7 +150,12 @@
     function pause(){playing=false;cancelAnimationFrame(tick);prev=0;pointer.tap=false;}
     function next(now) {
       if(!playing)return;
-      let dt=prev?(now-prev)*.001:1/60;prev=now;dt=Math.min(.08,dt);
+      let dt=prev?(now-prev)*.001:1/60;
+      if(quality){
+        vm.performance=quality.observe(prev?dt:0);
+        draw.resize(vm.performance.scale);
+      }
+      prev=now;dt=Math.min(.08,dt);
       pointer.x=Math.max(0,Math.min(720,pointer.x+dt*540*(keys.has('ArrowRight')-keys.has('ArrowLeft'))));
       pointer.y=Math.max(0,Math.min(480,pointer.y+dt*540*(keys.has('ArrowDown')-keys.has('ArrowUp'))));
       try{vm.frame(dt,pointer);save();pointer.tap=false;
@@ -153,7 +185,10 @@
       }
       pointer.down=false;pointer.x=360;pointer.y=240;keys.clear();
       try{
+        draw.resize(2);
         vm=Xingliu.run(src,{draw,tone,params,state,view:opts.view,history:opts.history||0});
+        quality=vm.program.fps?adaptive(vm.program.fps):null;
+        vm.performance=quality?.report();
         if(vm.animated)vm.frame(0,pointer);
         // Copy only after the runtime accepted the state. Never remove the old key.
         if(migrate)rev=-1;
@@ -163,5 +198,5 @@
     document.addEventListener('visibilitychange',()=>{prev=0;keys.clear();pointer.down=false;});
     return {start,pause,play,select,dispatch,sync:save,get storageOK(){return storageOK;},get playing(){return playing;},get vm(){return vm;}};
   }
-  root.XingHost={stage,renderer};
+  root.XingHost={stage,renderer,adaptive};
 })(globalThis);

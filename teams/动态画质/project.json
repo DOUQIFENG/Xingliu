@@ -1,0 +1,27 @@
+{
+  "name": "动态画质",
+  "demo": "fps",
+  "description": "点预览查看实测帧率和画布尺寸。轻触或拖动星光，画布分辨率会随设备表现调整。",
+  "files": [
+    "动态画质.xing"
+  ],
+  "trials": [
+    {
+      "name": "首帧与轻触",
+      "view": "game",
+      "steps": [
+        {
+          "tick": 2,
+          "pointer": {
+            "x": 280,
+            "y": 212,
+            "tap": true
+          }
+        }
+      ],
+      "expect": {
+        "output": []
+      }
+    }
+  ]
+}

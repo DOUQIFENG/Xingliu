@@ -47,15 +47,20 @@ function fixture(html,useWorker){
   return {read,act,tick,actions,data,frame:()=>frame?.srcdoc,html:()=>read('panel').innerHTML,
     swap:async name=>{read('projects').value=name;await read('projects').onchange();}};
 }
-for(const active of [false,true])test('standalone 0.6 project workbench, '+(active?'Worker protocol':'local fallback'),async()=>{
+for(const active of [false,true])test('standalone 0.7 project workbench, '+(active?'Worker protocol':'local fallback'),async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'workbench06-'));
  try{
  const file=path.join(dir,'studio.html');execFileSync(process.execPath,['studio/build.js',file],{cwd:path.join(__dirname,'..')});
  const {read,act,tick,actions,html,frame,swap,data}=fixture(fs.readFileSync(file,'utf8'),active);
  await new Promise(yes=>setImmediate(yes));
+ assert.match(html(),/100<\/em>/,read('toast').textContent);assert.doesNotMatch(html(),/data-take/);
+ if(active)assert.deepEqual(actions,['init','study']);
+ await act({answer:'1'});assert.match(html(),/551\/551/);await act({take:'F2'});
+ assert.match(html(),/Python/);await act({act:'port'});assert.match(read('inside').innerHTML,/548 组输入/);read('close').click();
+ await swap('自动装箱');assert.match(html(),/分段二分查找/);assert.match(html(),/超预算/);
+ await swap('星港防线');
  assert.match(html(),/550\/550/,read('toast').textContent);
  assert.match(read('issues').innerHTML,/得到 -1/);
- if(active)assert.deepEqual(actions,['init','study']);
  await act({take:'F2'});assert.match(read('source').value,/最大\(0/);
  await read('preview').click();assert.match(frame(),/星港控制台/);assert.match(frame(),/战斗预报/);assert.match(frame(),/游戏碰撞|星港防线/);read('close').click();
  read('source').value=read('source').value.replace('生命 - 伤害)','生命 - 伤害 + 1)');

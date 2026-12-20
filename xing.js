@@ -5,11 +5,11 @@ const path=require('node:path');
 const L=require('./engine');
 const html=require('./ui/export');
 const read=f=>fs.readFileSync(f,'utf8');
-const help='星流 '+L.version+'\n  node xing.js run 文件.xing [--trace] [--set 名称=数值] [--input 数据.json]\n  node xing.js check 文件.xing\n  node xing.js test 文件.xing\n  node xing.js infer 文件.xing [补全副本.xing]\n  node xing.js build 文件.xing [输出.html] [--view 游戏|软件|网页] [--set 名称=数值]\n  node xing.js compile 文件.xing [程序.cjs]\n  node xing.js desktop 文件.xing [输出.py]\n  node xing.js lint|study|watch 项目 [--goal space|speed|memory] [--history 事件.jsonl] [--quick]\n  node xing.js optimize 项目 --out 新项目.json\n  node xing.js join 项目 --out 合并.xing\n  node xing.js -  从标准输入执行\n';
+const help='星流 '+L.version+'\n  node xing.js run 文件.xing [--trace] [--set 名称=数值] [--input 数据.json]\n  node xing.js check 文件.xing\n  node xing.js test 文件.xing\n  node xing.js infer 文件.xing [补全副本.xing]\n  node xing.js build 文件.xing [输出.html] [--view 游戏|软件|网页] [--set 名称=数值]\n  node xing.js compile 文件.xing [程序.cjs]\n  node xing.js desktop 文件.xing [输出.py]\n  node xing.js lint|study|watch 项目 [--goal space|speed|memory] [--history 事件.jsonl] [--quick]\n  node xing.js optimize 项目 --out 新项目.json\n  node xing.js join 项目 --out 合并.xing\n  node xing.js export-test 项目 --name 函数名 --out check_xingliu.py\n  node xing.js -  从标准输入执行\n';
 function main(argv){
   if(!argv.length||['--help','-h'].includes(argv[0])){console.log(help);return;}
   if(argv[0]==='--version'){console.log(L.version);return;}
-  if(['lint','study','watch','optimize','join'].includes(argv[0]))return require('./studio/cli').run(argv);
+  if(['lint','study','watch','optimize','join','export-test'].includes(argv[0]))return require('./studio/cli').run(argv);
   let command=['run','check','test','infer','build','desktop','compile'].includes(argv[0])?argv.shift():'run';
   const file=argv.shift();if(!file)throw Error(help);
   const params=Object.create(null);let trace=false,dest,view,inputPath;

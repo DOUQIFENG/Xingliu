@@ -7,7 +7,7 @@ const local='xingliu-06-studio/',cached=new Map(),example=n=>demos.find(p=>p.nam
 const store=(()=>{try{localStorage.setItem(local+'test','1');localStorage.removeItem(local+'test');return localStorage;}catch{return null;}})();
 const src=$('source'),panel=$('panel');
 let p,index=0,log=[],obs,result,tab='results',serial=0,timer,notify,worker,session,busy=false,task=0,promises=new Map(),saved='';
-const categories={GOAL:'更改目标',EXPERIMENT:'推演记录',COMMITTED:'采用并复验',RELOCKED:'重新核验',REVISED:'恢复历史版本'};
+const categories={ANSWERED:'作者补充了样例',GOAL:'更改目标',EXPERIMENT:'推演记录',COMMITTED:'采用并复验',RELOCKED:'重新核验',REVISED:'恢复历史版本'};
 const relation={calls:'调用',reads:'读取',writes:'写入'};
 function guard(f){return async function(...args){try{await f.apply(this,args);}catch(e){say(e.message);}};}
 function say(t){clearTimeout(notify);$('toast').hidden=false;$('toast').textContent=t;notify=setTimeout(()=>$('toast').hidden=true,4400);}
@@ -136,10 +136,11 @@ async function open(v,run=false){
   $('projects').innerHTML=[...new Set([...projects(),p.name])].map(name=>`<option>${esc(name)}</option>`).join('');
   $('projects').value=p.name;$('title').textContent=p.name;$('desc').textContent=p.description||'编辑任意文件，添加验收目标，然后开始推演。';
   $('goal').value=log.at(-1)?.after?.goal==='speed'?'speed':'space';
+  for(const b of $('showcase').children)b.classList.toggle('current',!!p.demo&&p.demo===b.dataset.scene);
   select();draw();await boot();
   if(run)await study(false);else{obs=await send('look',p);showObs();draw();persist();}
 }
-$('projects').onchange=guard(async()=>{const name=$('projects').value;persist();const fresh=!cached.has(name)&&!store?.getItem(local+'p/'+name);await open(read(name),fresh&&!!example(name)&&demos.indexOf(example(name))<4);});
+$('projects').onchange=guard(async()=>{const name=$('projects').value;persist();const fresh=!cached.has(name)&&!store?.getItem(local+'p/'+name);await open(read(name),fresh&&!!example(name)&&demos.indexOf(example(name))<7);});
 async function study(scroll){
   clearTimeout(timer);if(busy)return;
   const turn=++serial;busy=true;$('run').disabled=true;$('run').textContent='正在推演…';
@@ -162,9 +163,10 @@ $('nav').onclick=e=>{if(e.target.dataset.tab)go(e.target.dataset.tab);};
 function diff(ps){
   return ps.map(a=>`<div class="sub">${esc(a.file)} · 第 ${a.line} 行</div><pre class="diff minus">− ${esc(a.before)}</pre><pre class="diff plus">+ ${esc(a.after)}</pre>`).join('');
 }
+/* AUDIT_UI */
 function branch(b){
   const choice=result.decision.id===b.id,w=b.state==='PENDING_REALITY',q=b.proof;
-  const accepted=b.ok&&!result.plan.exhausted&&!!q?.distinctSpecifications&&(b.mode!=='formula'||result.decision.op==='ANSWER');
+  const accepted=b.ok&&!result.plan.audit?.finding&&!result.plan.exhausted&&!!q?.distinctSpecifications&&(b.mode!=='formula'||result.decision.op==='ANSWER');
   const body=b.ok?`<div class="stats"><span><strong>${b.ms.toFixed(3)}</strong> ms</span><span>中间元素 <strong>${b.intermediate}</strong></span><span>场景 <strong>${q.scenarios}</strong></span>${b.total?`<span>输入 <strong>${b.passed}/${b.total}</strong></span>`:''}</div>`:`<p class="alert">${esc(b.reason)}</p>`;
   return `<article class="card ${choice?'pick':''}"><div class="row"><span class="idx">${b.id}</span><b class="formula">${esc(b.label)}</b><span class="tag ${w?'wait':b.ok?'':'fail'}">${w?'未测':b.ok?choice?'推荐':'通过':'反例'}</span></div>${body}
     ${choice?diff(b.patches):''}
@@ -180,11 +182,13 @@ function branch(b){
 }
 function results(){
   if(busy)return '<div class="notice"><h2>正在逐个验证方案…</h2><p>每个方案使用独立状态，结果返回前仍可编辑。</p></div>';
-  if(!result)return `<div class="notice"><h2>${saved||'准备推演'}</h2><p>${saved?'你可以预览当前程序，或在历史页查看改动。':'使用“推演与验证”比较方案。支持同时补全多个公式、优化列表求和和调整数值参数。'}</p></div><button data-act="run" class="primary">开始推演</button> <button data-act="tests" class="outline">编辑验收</button>`;
+  if(!result)return `<div class="notice"><h2>${saved||'准备推演'}</h2><p>${saved?'你可以预览当前程序，或在历史页查看改动。':'使用“推演与验证”比较方案。支持同时补全多个公式、优化列表求和和调整数值参数。'}</p></div><button data-act="run" class="primary">开始推演</button> <button data-act="tests" class="outline">编辑验收</button>${portability()}`;
   const {plan,decision:d,order,elapsed}=result,q=plan.question;
   const title=d.op==='ANSWER'?'推荐 '+d.id+' · '+(plan.branches.find(b=>b.id===d.id)?.mode==='baseline'?'保留当前写法':'通过验收'):d.op==='QUESTION'?'需要你的判断':'等待更多证据';
   const ask=q&&d.op==='QUESTION'?`<h3 class="subsection">${esc(X.ica.invoke(q.name,q.args))} 应该得到多少？</h3><div class="row">${q.choices.map((c,i)=>`<button class="outline" data-answer="${i}">${esc(c.value)}</button>`).join('')}<button class="outline" data-answer="other">自己填</button></div><p>选择后将追加一条样例并重新推演。</p>`:'';
-  return `<div class="notice ${d.id?'good':'challenge'}"><h2>${title}</h2><p>${esc(d.why)}${d.id?' 你的源码尚未改动。':''}</p>${ask}</div>
+  const f=plan.audit?.finding;
+  const head=f?auditHead(f):objectiveCards()+(obs?.fps?'<div class="notice"><h2>帧率目标 '+obs.fps+' FPS</h2><p>实时预览按帧间隔调整画布像素数量。设备、浏览器或逻辑耗时仍可能限制帧率。</p><button class="primary" data-act="see">查看实时表现</button></div>':'');
+  return `${head}${f?'':`<div class="notice ${d.id?'good':'challenge'}"><h2>${title}</h2><p>${esc(d.why)}${d.id?' 你的源码尚未改动。':''}</p>${ask}</div>`}${portability()}
     <div class="row"><b>${plan.branches.filter(b=>b.ok).length} / ${plan.branches.length} 个方案通过</b><span class="sub">整轮 ${elapsed.toFixed(1)} ms</span></div>
     ${plan.branches.map(branch).join('')}
     <details><summary>探索边界与计量方法</summary><p>${esc(plan.openAlternative?.hypothesis)} 试验顺序为 ${esc(order.join(' → '))}。搜索中另有 ${plan.rejected.length} 条未进入完整回放的记录。</p><p>耗时是预热后执行回放的中位数，排除编译与屏幕绘制。中间元素只计筛选和映射产生的元素。完整进程内存请在电脑上运行项目包的 study 命令。</p>${plan.rejected.length?`<pre class="data">${esc(pretty(plan.rejected.slice(0,4)).slice(0,1200))}</pre>`:''}</details>`;
@@ -238,8 +242,11 @@ async function adopt(id,restore=false){
   persist();showObs();go('results');say(saved);saved='';
 }
 panel.onclick=guard(async e=>{
+  if(e.target?.dataset?.cell!=null)return inspectPoint(e);
   const el=e.target.closest('button');if(!el)return;
   const a=el.dataset;
+  if(a.act==='see')return frame('程序预览 · 独立临时状态',exportHTML());
+  if(a.act==='port')return offerCases();
   if(a.take)return adopt(a.take);
   if(a.restore)return adopt(+a.restore,true);
   if(a.old){const v=log.find(x=>x.id===+a.old);return saveFile(p.name+'-草稿-'+v.id+'.json',pretty(v.input||v.beforeSnapshot));}
@@ -256,9 +263,9 @@ panel.onclick=guard(async e=>{
     const answer=a.answer==='other'?prompt('输入你期望的数值'):String(q.choices[+a.answer].value);
     if(answer==null)return;
     if(!answer.trim()||!Number.isFinite(Number(answer)))throw Error('请填写普通数值。');
-    const i=obs.nodes.find(n=>n.id===q.name).fileIndex,old=p.files[i].src;
-    p.files[i].src=old.trimEnd()+'\n样例 '+X.ica.invoke(q.name,q.args)+' => '+Number(answer);
-    select(i);persist();return study(false);
+    const turn=serial,reply=await send('answer',clone(p),Number(answer));
+    if(turn!==serial)return;
+    p=reply.project;select(reply.fileIndex);persist();return study(false);
   }
 });
 function exportHTML(){
@@ -319,11 +326,22 @@ $('picker').onchange=guard(async()=>{
   persist();await open(v);say('已作为独立项目导入。');
 });
 on('help',()=>{
-  modal('在星流中编写与验证','<h3>一个完整的修改过程</h3><p>在星港防线查看第 7 行的反例，点推荐方案的“采用并复验”，再点“预览”。在历史页可以恢复已采用版本。要保留原始示例，可用下方按钮复制一份。</p><h3>给程序写规则</h3><pre class="data">函数 价格(件数) = 待补\n样例 价格(1) => 8\n样例 价格(2) => 16\n样例 价格(3) => 24\n保证 价格(0..20) => 结果 >= 0</pre><p>待补用于数值公式。保证检查含首尾的整数区间，全项目最多 4096 组。结果有歧义时，继续补样例。函数、动作和变量在整个项目共享命名空间。</p><h3>观察你的改动</h3><p>选集市结算比较运行耗时，选精准靠岸测试游戏参数。勾选“停笔后自动推演”可在修改后复测。Ctrl + Enter 也能启动。单文件工作台保留语法手册、动画调试和桌面导出。</p><h3>验证边界</h3><p>通过代表当前声明和有限回放相符。没有覆盖的输入、设备帧率和真实用户行为仍需测量。历史保存在本机，建议经常导出备份。</p>'+(example(p.name)?'<button class="outline" id="copy">复制初始示例</button>':''));
+  modal('在星流中编写与验证','<h3>主动发现分歧</h3><p>隐藏伤害中，所有测试都通过了。点橙色格查看输入与结果，选择你希望的行为。系统会加上样例并复验，确认后可以导出 Python 或 JavaScript 回归测试。</p><h3>用目标生成函数</h3><pre class="data">目标 箱数(件数 在 0..240) 最小 0..20 预算 0 => 结果 * 12 >= 件数</pre><p>声明可行结果和输入边界。预算只限制查表数据字节，超出输入范围会报错。在自动装箱示例中直接试用。</p><h3>一个完整的修改过程</h3><p>在星港防线查看第 7 行的反例，点推荐方案的“采用并复验”，再点“预览”。在历史页可以恢复已采用版本。要保留原始示例，可用下方按钮复制一份。</p><h3>给程序写规则</h3><pre class="data">函数 价格(件数) = 待补\n样例 价格(1) => 8\n样例 价格(2) => 16\n样例 价格(3) => 24\n保证 价格(0..20) => 结果 >= 0</pre><p>待补用于数值公式。保证检查含首尾的整数区间，全项目最多 4096 组。结果有歧义时，继续补样例。函数、动作和变量在整个项目共享命名空间。</p><h3>观察你的改动</h3><p>选集市结算比较运行耗时，选精准靠岸测试游戏参数。勾选“停笔后自动推演”可在修改后复测。Ctrl + Enter 也能启动。单文件工作台保留语法手册、动画调试和桌面导出。</p><h3>验证边界</h3><p>通过代表当前声明和有限回放相符。没有覆盖的输入、设备帧率和真实用户行为仍需测量。历史保存在本机，建议经常导出备份。</p>'+(example(p.name)?'<button class="outline" id="copy">复制初始示例</button>':''));
   if($('copy'))on('copy',async()=>{const project=clone(example(p.name));let i=1;while(projects().includes(project.name))project.name=p.name+' '+(++i);close();persist();await open({project},true);});
 });
+$('showcase').onclick=guard(async e=>{
+  const scene=e.target?.dataset?.scene;if(!scene||busy)return;
+  const demo=demos.find(d=>d.demo===scene);persist();
+  if(p.name!==demo.name)await open(read(demo.name),true);else await study(false);
+  if(scene==='fps')return frame('程序预览 · 独立临时状态',exportHTML());
+  if(innerWidth<991)document.querySelector('.analysis').scrollIntoView({behavior:'smooth'});
+});
 guard(async()=>{
-  const last=store?.getItem(local+'last'),name=last&&projects().includes(last)?last:demos[0].name;
-  await open(read(name),!store?.getItem(local+'p/'+name));
+  const requested=typeof URLSearchParams!=='undefined'&&window.location?new URLSearchParams(window.location.search).get('demo'):null;
+  const fixed=demos.find(d=>requested&&d.demo===requested);
+  const last=store?.getItem(local+'last'),name=fixed?.name||(last&&projects().includes(last)?last:demos[0].name);
+  const data=read(name),fresh=!store?.getItem(local+'p/'+name);
+  await open(data,fresh||!!fixed||name===demos[0].name);
+  if(fixed?.demo==='fps'&&fresh)frame('程序预览 · 独立临时状态',exportHTML());
 })();
 })();

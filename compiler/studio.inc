@@ -35,10 +35,12 @@
       let p;
       try{p=parse(src);}catch(e){note(e,e.message,e.kind);return report;}
       report.ast=p;
+      report.goals=p.goals||[];report.fps=p.fps;
+      for(const g of report.goals){report.passed+=g.count;report.total+=g.count;}
       const globals=new Map(),constants=new Map(),builtins=builtinNames();
       function make(id,kind,b){
         const loc=at(b.t);
-        const n={id,kind,...loc,reads:[],writes:[],calls:[],fingerprint:JSON.stringify(b,(k,v)=>k==='t'?undefined:v)};
+        const n={id,kind,...loc,reads:[],writes:[],calls:[],fingerprint:b.goal?.signature||JSON.stringify(b,(k,v)=>k==='t'?undefined:v)};
         nodes.push(n);return n;
       }
       const declared=new Map();
@@ -46,7 +48,7 @@
         if(b.op!=='bind'&&b.op!=='param')continue;
         if(globals.has(b.name))note(b.t,'「'+b.name+'」重复声明，第一次在 '+at(globals.get(b.name).t).file+'。');
         globals.set(b.name,b);
-        const kind=b.memory?'记忆':b.op==='param'?'参数':b.val.op==='fn'?(b.val.action?'动作':'函数'):'变量';
+        const kind=b.goal?'目标':b.memory?'记忆':b.op==='param'?'参数':b.val.op==='fn'?(b.val.action?'动作':'函数'):'变量';
         declared.set(b,make(b.name,kind,b));
         if(!b.mutable&&b.op==='bind'&&b.val.op==='literal')constants.set(b.name,b.val.v);
         if(synthesis.isHole(b))pending.push(b.name);
@@ -182,7 +184,9 @@
       const line=r.src.split('\n')[span.line-1];
       return {line:span.line,text:line.slice(0,column)+expr+line.slice(column+span.old.length)};
     }
-    function spec(r){
+    /* PORTABLE */
+    /* AUDIT */
+    function spec(r,previous){
       const p=r.ast,result={targets:[],branches:[],rejected:[],unknown:true,question:null,exhausted:false};
       if(!p)return result;
       const facts=synthesis.facts(p),targets=r.pending.slice();
@@ -205,7 +209,7 @@
         result.targets.push(b.name);
         if(rows.length<2){result.reason='请给「'+b.name+'」至少两个不同输入的样例。';return result;}
         const options=[];
-        for(const expr of synthesis.grammar(params,rows)){
+        for(const expr of proposals(b,rows,previous)){
           if([...expr.matchAll(/([\p{L}_][\p{L}\d_]*)\s*\(/gu)].some(m=>params.includes(m[1])||model.source.has(m[1])))continue;
           try{
             model.replace(b.name,expr);
@@ -319,14 +323,14 @@
       }
       return entries;
     }
-    function imagine(input){
+    function imagine(input,previous){
       const r=diagnose(input);
       const unknown={id:'?',state:'PENDING_REALITY',hypothesis:'当前搜索范围之外仍可能有其它实现。',action:'补充边界或场景后重新推演'};
       let plan={branches:[],rejected:[],unknown:true,openAlternative:unknown,targets:[]};
       try{
         if(!r.ast)return {...plan,reason:'请先解决语法问题。'};
         if(r.ok)plan.branches=strategies(r);
-        else plan=spec(r);
+        else plan=spec(r,previous);
       }catch(e){plan.reason=e.message;}
       if(!plan.branches.length&&!plan.reason)plan.reason='当前约束下没有找出可验证的候选，请检查反例或补充样例。';
       plan.openAlternative=unknown;
@@ -489,6 +493,10 @@
     }
     function evidence(r,measured){
       const unique=new Map();
+      for(const g of r.goals||[]){
+        const loc=r.at({line:g.line});
+        unique.set(g.signature,{spec:g.signature,kind:'目标',file:loc.file,line:loc.line,scope:g.count,source:'author'});
+      }
       for(const t of r.tests){
         const loc=r.at({line:t.line});
         const data=t.law?JSON.stringify(r.ast.laws.find(l=>l.t.line===t.line),(k,v)=>k==='t'?undefined:v):key([t.name,t.args,t.expected]);
@@ -512,7 +520,7 @@
         draft=key(r.data);last=r;active=null;
         const old=ledger.past?.snapshot;
         const invalid=!!old&&draft!==key(old);
-        return {ok:r.ok,issues:r.issues,nodes:r.nodes.map(({fingerprint,...n})=>n),edges:r.edges,tests:r.tests,
+        return {ok:r.ok,issues:r.issues,goals:r.goals||[],fps:r.fps,nodes:r.nodes.map(({fingerprint,...n})=>n),edges:r.edges,tests:r.tests,
           targets:r.pending,passed:r.passed,total:r.total,changes,top,invalid,previous:ledger.past?.id||null,
           obligations:ledger.actor.obligations};
       };
@@ -520,7 +528,7 @@
         const initial=now(),observed=look(input),r=last;
         ledger.goal(goal);
         if(observed.invalid)ledger.relock(r,observed.changes);
-        const plan=imagine(r.data),order=ledger.open(plan,r);
+        const plan=imagine(r.data,ledger.past?.snapshot),order=ledger.open(plan,r);
         const orderWithControl=plan.branches.some(b=>b.mode==='baseline')?uniq(['F1',...order]):order;
         let control=null;
         const start=now(),limit=opts.limit??6500;
@@ -548,14 +556,34 @@
           }catch(e){b.reason=e.message;b.state='CONFLICTED';b.ok=false;b.counterexample=e.message;}
         }
         questionAfterExperiments(r,plan);
-        const decision=choose(plan,goal);
+        let decision=choose(plan,goal);
+        if(!plan.exhausted&&plan.branches.some(t=>t.ok&&t.mode==='baseline')){
+          plan.audit=audit(r,ledger.past?.snapshot);
+          if(plan.audit.finding){
+            plan.question=plan.audit.finding.question;
+            decision={op:'QUESTION',why:'当前检查全部通过，但另一种算法也符合规则。请确认一个能区分它们的结果。'};
+          }
+        }
         ledger.record(plan,r,decision);
         const operations=['REMEMBER','IMAGINE',...(measured?['EXPERIMENT','COMPARE']:[]),decision.op];
         const answer={observed,plan,decision,operations,order:orderWithControl,goal,elapsed:now()-initial,actor:ledger.actor};
         active=copy(answer);return copy(answer);
       }
+      function answer(input,answer){
+        if(!active||draft!==key(project(input)))throw Error('草稿已改变，请重新推演。');
+        const q=active.plan.question;
+        if(!q||active.decision.op!=='QUESTION'||!Number.isFinite(answer)||Math.abs(answer)>1e12)throw Error('需要有效的数值答案。');
+        const work=project(input),fileIndex=active.observed.nodes.find(n=>n.id===q.name).fileIndex;
+        const f=work.files[fileIndex],sample='样例 '+ica.invoke(q.name,q.args)+' => '+answer;
+        f.src=f.src.trimEnd()+'\n'+sample;
+        const ast=parse(link(work).src);synthesis.facts(ast);
+        ledger.answer(q,answer,sample,active.plan.audit?.finding?.disagreements||null);
+        active=null;
+        return {fileIndex,project:work,sample};
+      }
       function commit(input,id,reason=''){
         if(!active||draft!==key(project(input)))throw Error('项目或验收条件已变化，请重新推演。');
+        if(active.plan.audit?.finding)throw Error('发现尚未解决的行为分歧，请先回答或补充规则。');
         const b=active.plan.branches.find(b=>b.id===id);
         if(!b?.ok||b.state!=='VERIFIED'||active.plan.exhausted)throw Error('方案尚未通过复验。');
         if(b.mode==='formula'&&active.decision.op!=='ANSWER')throw Error('请先解决有歧义的样例。');
@@ -580,7 +608,7 @@
         active=null;last=trial.r;draft=key(work);
         return {id:event.id,project:work,restoredFrom:id};
       }
-      return {look,study,commit,restore,history:()=>copy(ledger.records),fields:()=>ledger.fields};
+      return {look,study,answer,commit,restore,history:()=>copy(ledger.records),fields:()=>ledger.fields};
     }
-    return Object.freeze({policyVector,policyPredict,project,link,diagnose,impact,imagine,test,session,playback,executable,benchmark,witnesses,choose});
+    return Object.freeze({snapshots,portable,audit,policyVector,policyPredict,project,link,diagnose,impact,imagine,test,session,playback,executable,benchmark,witnesses,choose});
   })();

@@ -1,0 +1,103 @@
+{
+  "given": {
+    "passed": 550,
+    "declared": 550,
+    "scenarios": 6
+  },
+  "audit": {
+    "function": "剩余生命",
+    "checked": 546,
+    "different": 100,
+    "question": [
+      2,
+      1
+    ],
+    "answers": [
+      0,
+      1
+    ]
+  },
+  "authorAnswer": "样例 剩余生命(2, 1) => 1",
+  "acceptedRule": "函数 剩余生命(生命, 伤害) = 最大(0, 生命 - 伤害)",
+  "after": 551,
+  "uniqueCases": 548,
+  "external": [
+    {
+      "lang": "python",
+      "func": "damage",
+      "mismatches": 0,
+      "total": 548
+    },
+    {
+      "lang": "python",
+      "func": "odd_bonus",
+      "mismatches": 100,
+      "total": 548
+    },
+    {
+      "lang": "js",
+      "func": "damage",
+      "mismatches": 0,
+      "total": 548
+    },
+    {
+      "lang": "js",
+      "func": "odd_bonus",
+      "mismatches": 100,
+      "total": 548
+    }
+  ],
+  "goals": [
+    {
+      "name": "箱数",
+      "count": 241,
+      "method": "formula",
+      "title": "向上((件数 / 12))",
+      "plans": [
+        {
+          "title": "向上((件数 / 12))",
+          "method": "formula",
+          "bytes": 0,
+          "passed": 241,
+          "feasible": true
+        },
+        {
+          "title": "直接查表",
+          "method": "table",
+          "bytes": 964,
+          "passed": 241,
+          "feasible": false
+        },
+        {
+          "title": "分段二分查找",
+          "method": "runs",
+          "bytes": 168,
+          "passed": 241,
+          "feasible": false
+        }
+      ]
+    },
+    {
+      "name": "边长",
+      "count": 241,
+      "method": "runs",
+      "title": "分段二分查找",
+      "plans": [
+        {
+          "title": "直接查表",
+          "method": "table",
+          "bytes": 964,
+          "passed": 241,
+          "feasible": false
+        },
+        {
+          "title": "分段二分查找",
+          "method": "runs",
+          "bytes": 136,
+          "passed": 241,
+          "feasible": true
+        }
+      ]
+    }
+  ]
+}

@@ -31,6 +31,16 @@ function run(argv){
  function examine(){
    const p=source(file),input=JSON.stringify(p);
    if(prior===input)return;
+   if(cmd==='export-test'){
+     if(!dest)throw Error('请指定 .py、.mjs 或 .json 输出文件。');
+     const report=S.session(p.name).study(p);
+     if(!report.plan.branches.some(b=>b.mode==='baseline'&&b.ok)||report.plan.question||report.plan.exhausted)
+       throw Error('请先解决行为分歧并复验当前实现。');
+     const name=option('--name'),spec=S.snapshots(p).find(t=>t.name===name);
+     if(!spec)throw Error('请用 --name 选择包含目标、保证或样例的函数。');
+     const fmt={'.py':'py','.mjs':'js','.json':'json'}[path.extname(dest)];
+     write(dest,S.portable(spec,fmt));console.log(spec.rows.length+' 条用例已导出。');return;
+   }
    if(cmd==='join'){if(!dest)throw Error('请用 --out 指定新的 .xing 文件。');S.test(p);write(dest,S.link(p).src);return;}
    if(!state){
      const events=log&&fs.existsSync(log)?read(log).split('\n').filter(Boolean).map(line=>JSON.parse(line)):[];
@@ -40,8 +50,8 @@ function run(argv){
      const r=state.look(p);console.log(JSON.stringify(r,null,2));if(!r.ok)process.exitCode=1;return;
    }
    const r=state.study(p,goal);prior=input;
-   const result={project:p.name,goal,ok:r.observed.ok,issues:r.observed.issues,changes:r.observed.changes,
-     decision:r.decision,unknown:true,question:r.plan.question,exhausted:r.plan.exhausted,elapsed:r.elapsed,
+   const result={project:p.name,goal,goals:r.observed.goals,fps:r.observed.fps,ok:r.observed.ok,issues:r.observed.issues,changes:r.observed.changes,
+     decision:r.decision,unknown:true,question:r.plan.question,audit:r.plan.audit,exhausted:r.plan.exhausted,elapsed:r.elapsed,
      branches:r.plan.branches.map(({candidate,...info})=>info)};
    if(cmd==='optimize'&&dest){
      if(!r.decision.id)throw Error('没有可采用的唯一建议，未创建文件。');

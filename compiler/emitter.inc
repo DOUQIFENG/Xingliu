@@ -69,6 +69,7 @@
       return 'H.bin('+jsonCode(op)+','+a+','+b+','+t+',V)';
     }
     fn(fn){
+      if(fn.body?.op==='objective')return 'H.objective('+jsonCode(fn.body.plan)+','+this.at(fn.t)+')';
       if(fn.action)this.skip('动作事务');
       this.fnDepth++;
       const old=this.locals;this.locals=new Map(old);
@@ -168,6 +169,7 @@
   }
   const isNumPair=(a,b)=>typeof a==='number'&&typeof b==='number';
   const fastHelpers={
+    objective:objectiveFunction,
     bin:binary,truth,pos:(line,col)=>({line,col}),q:(n,d,u)=>new Q(n,d,u),
     fn:(name,params,compiled)=>new Fn(name,{params,compiled}),
     bind(vm,name,value,mut,t){vm.main.define(name,value,t,mut);return vm.main.vars.get(name);},
@@ -210,7 +212,7 @@
     eq:equals,ne:(a,b)=>!equals(a,b)
   };
   function artifact(p,code,factory){
-    return {body:[],surfaces:p.surfaces.map(s=>({name:s.name,kind:s.kind,body:[]})),rules:[],frame:p.frame?{body:[]}:null,
+    return {fps:p.fps,goals:p.goals,body:[],surfaces:p.surfaces.map(s=>({name:s.name,kind:s.kind,body:[]})),rules:[],frame:p.frame?{body:[]}:null,
       backend:'js',code,factory};
   }
   let lastTemplate;
@@ -224,7 +226,7 @@
       const start=lines[t.line-1]+t.col-1;
       return {start,end:start+t.end-t.start,line:t.line};
     });
-    return {src,body,maker,sites,positions,numbers:writer.numbers,surfaces:program.surfaces.map(s=>({name:s.name,kind:s.kind})),frame:!!program.frame};
+    return {fps:program.fps,goals:program.goals,src,body,maker,sites,positions,numbers:writer.numbers,surfaces:program.surfaces.map(s=>({name:s.name,kind:s.kind})),frame:!!program.frame};
   }
   function fromTemplate(t,incremental){
     const result=artifact(t,null,t.maker(t.numbers,t.positions));
@@ -268,7 +270,7 @@
     if(template)p=fromTemplate(template,true);
     else{
       p=parse(src,cached);
-      const checked=p.cases.length>0||p.laws.length>0||!!p.pending;
+      const checked=p.goals?.length>0||!!p.fps||p.cases.length>0||p.laws.length>0||!!p.pending;
       if(checked)ica.assertProgram(p);
       try{
         template=makeTemplate(p,src);
@@ -288,5 +290,5 @@
   }
   function factorySource(program){
     if(!program.factory)return null;
-    return '{body:[],surfaces:'+jsonCode(program.surfaces)+',rules:[],frame:'+jsonCode(program.frame)+',backend:"js",factory:('+program.code+')}';
+    return '{fps:'+(program.fps||0)+',body:[],surfaces:'+jsonCode(program.surfaces)+',rules:[],frame:'+jsonCode(program.frame)+',backend:"js",factory:('+program.code+')}';
   }

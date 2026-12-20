@@ -97,7 +97,7 @@
       // Rejected hypotheses are saved as failures of these experiments. They never
       // become executed project versions and are reconsidered on a new observation.
       append('EXPERIMENT',facts.length?'runtime':'analyzer',{results,decision,impact:present.impact,unknown:true,
-        failures:plan.rejected.slice(0,16),input:r.data,reason:plan.reason||''},
+        question:plan.question,audit:plan.audit,failures:plan.rejected.slice(0,16),input:r.data,reason:plan.reason||''},
         {weights,folds:[...marks.values()],failed:actor.failed+facts.filter(t=>!t.ok).length},'记录可复现的实验，不改变当前源码');
     }
     function goal(g){
@@ -117,6 +117,9 @@
       return append(type,'author+runtime',{snapshot,beforeSnapshot:before,proof,revisionOf:past?.id||null},
         {accepted:actor.accepted+1,obligations},why);
     }
-    return {focus,open,record,goal,relock,submit,get actor(){return clone(actor);},get past(){return past;},
+    function answer(question,value,sample,scope){
+      append('ANSWERED','author',{question,value,sample,scope,experiment:actor.last}, {},'作者确认 '+sample+'，保留原始分歧以供复查');
+    }
+    return {focus,open,record,goal,relock,submit,answer,get actor(){return clone(actor);},get past(){return past;},
       get records(){return records.slice();},get fields(){return clone({past:past?.id||null,present,future,actor,reality:records.filter(r=>r.type==='EXPERIMENT').at(-1)?.results||[]});}};
   }

@@ -47,3 +47,11 @@ python3 research/train.py --width 4994 --steps 1 --batch 15
 ## 复核
 
 运行 npm test，测试覆盖语法、隔离、回放、来源去重、历史、过期方案、修改承诺、问答、数值模型与打包后工作台。tests/workbench06.test.js 执行生成的脚本，用模拟 DOM 和工作线程接口检查交互。另可运行 python3 tests/desktop.py。具备 Chromium 和 Python Playwright 的环境可执行 python3 tests/browser06.py 对桌面及窄屏操作进行验证。没有把模拟结果当作实体手机测试。旧版 v0.5 验证数据单独保留在 validation/results.json。
+
+## 0.7 更新
+
+本节补充上面的 0.6 设计。新功能在 compiler/audit.inc、objective.inc 和 portable.inc 中实现。验证全部通过后仍会尝试构造另一个符合条件的实现。查找范围包括历史版本、从样例推测的表达式和对当前语法树的局部化简。候选必须独立通过同一组样例、保证、启动和交互场景。随后用成对结果选择能区分方案的输入。存在分歧时，旧公式不会被宣告错误，系统也不能把其中一个结果擅自保存为已确认版本。
+
+用户的选择记录为 ANSWERED 事件并明确关联到上次试验。确认的结果写进样例，当前源码、历史快照、未来假设和作者给出的现实反馈分别保留。导出的回归测试取已采用的行为，只带数值输入和预期结果，不会导出用户的历史日志。
+
+用 npm run verify:upgrade 可以重建 [实验记录](validation/upgrade-results.json)。对照使用内置示例和构造的错误，不代表任意应用的缺陷检出率。已单独测试另一种设计选择、第三方函数名、无解目标、超出预算、边界、速度与空间策略、画质窗口以及改变合同后的重新验证。详见 [新版语法和限制](language.md)。

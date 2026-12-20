@@ -2,7 +2,7 @@
 from pathlib import Path
 import os, shutil, tempfile
 from playwright.sync_api import sync_playwright
-url=(Path(__file__).resolve().parents[1]/'dist'/'Xingliu-0.6.html').as_uri()
+url=(Path(__file__).resolve().parents[1]/'dist'/'Xingliu-0.7.html').as_uri()
 def check(driver, d):
     b=driver.chromium.launch(executable_path=os.environ.get('BROWSER') or shutil.which('chromium'),headless=True)
     page=b.new_page(viewport={'width':1350,'height':860},accept_downloads=True)
@@ -18,6 +18,12 @@ def check(driver, d):
     def check_screen():
         assert page.evaluate('document.body.scrollWidth<=innerWidth+1')
     try:
+        get('[data-answer="1"]').wait_for()
+        assert '100' in get('#panel').inner_text()
+        check_screen()
+        click('[data-answer="1"]');click('[data-take="F2"]')
+        get('[data-act="port"]').wait_for()
+        select('星港防线')
         get('[data-take="F2"]').wait_for()
         check_screen()
         if os.getenv('SCREEN'):page.screenshot(path=str(Path(d)/'desktop.png'))
@@ -70,7 +76,7 @@ def check(driver, d):
         page=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
         page.set_default_timeout(7000)
         page.on('pageerror',lambda error:errors.append(str(error)))
-        page.goto(url);get('[data-take="F2"]').wait_for();check_screen()
+        page.goto(url);get('[data-answer="1"]').wait_for();check_screen();click('[data-answer="1"]');get('[data-take="F2"]').wait_for()
         if os.getenv('SCREEN'):page.screenshot(path=str(Path(d)/'mobile.png'),full_page=True)
         get('[data-take="F2"]').tap()
         page.wait_for_function('document.getElementById("source").value.includes("最大(0")')

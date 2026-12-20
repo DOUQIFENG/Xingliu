@@ -35,6 +35,10 @@
           }
         }
       }
+      if(vm.performance){
+        const q=vm.performance,d=by('perf');d.hidden=!vm.animated;
+        d.textContent='实测 '+(q.fps??'…')+' FPS　目标 '+q.target+'　画布 '+Math.round(q.scale*720)+' × '+Math.round(q.scale*480)+'　调节 '+q.switches+' 次';
+      }
       if(!stage.storageOK&&vm.memory.size)by('storage').hidden=false;
       const s=vm.output.join('\n');if(s!==last){last=s;by('out').textContent=s;by('out').hidden=!s;}
     }
@@ -69,7 +73,7 @@
      '<style>'+files.css+'\n'+css+'</style></head><body'+(site?' class="site"':'')+'>'+
      '<main><header id="head"'+(site?' hidden':'')+'><i>✦</i><strong id="name">'+label+'</strong><button id="rewind" hidden>回退 3 秒</button><button id="play" hidden>暂停</button><button id="reset">重新运行</button></header><nav class="x-tabs" id="tabs" hidden></nav>'+
      '<article id="surface" '+(vm.visual?'class="x-surface x-'+vm.current.kind+'"':'hidden')+'>'+initial+'</article>'+
-     '<canvas id="view" tabindex="0" aria-label="画布" hidden></canvas><pre id="out">'+V.esc(vm.output.join('\n'))+'</pre><pre id="error"></pre><footer id="control"></footer><p id="storage" hidden>浏览器未启用本地存储，关闭后进度可能丢失。</p></main><div role="status" id="warn" hidden></div>'+
+     '<canvas id="view" tabindex="0" aria-label="画布" hidden></canvas><p id="perf" style="margin:8px 0;color:#ace7d8;font-size:13px" hidden></p><pre id="out">'+V.esc(vm.output.join('\n'))+'</pre><pre id="error"></pre><footer id="control"></footer><p id="storage" hidden>浏览器未启用本地存储，关闭后进度可能丢失。</p></main><div role="status" id="warn" hidden></div>'+
      '<script>'+files.engine+'\n'+files.host+'\n'+files.views+'\n;('+play.toString()+')('+data+','+packed+');<\/script></body></html>';
   };
 });
