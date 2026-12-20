@@ -59,9 +59,11 @@
     const report=()=>({target,fps,scale:levels[index],switches});
     function observe(dt){
       if(!target)return null;
-      if(!(dt>0)||dt>.25){n=seconds=miss=spare=0;return report();}
+      // A slow visible frame is evidence of load. Only explicit discontinuities
+      // (pause, visibility change, invalid clock) should reset this window.
+      if(!(dt>0)||!Number.isFinite(dt)){n=seconds=miss=spare=0;return report();}
       seconds+=dt;n++;
-      if(n>=24){
+      if(n>=24||seconds>=.8){
         fps=Math.round(n/seconds*10)/10;seconds=n=0;
         miss=fps<target*.88?miss+1:0;
         spare=fps>=target*.98?spare+1:0;
@@ -152,7 +154,7 @@
       if(!playing)return;
       let dt=prev?(now-prev)*.001:1/60;
       if(quality){
-        vm.performance=quality.observe(prev?dt:0);
+        vm.performance=quality.observe(prev&&!document.hidden?dt:0);
         draw.resize(vm.performance.scale);
       }
       prev=now;dt=Math.min(.08,dt);

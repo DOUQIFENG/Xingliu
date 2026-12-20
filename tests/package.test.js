@@ -67,6 +67,23 @@ test('generated game emits draw calls and can switch across three views',()=>{
  get('tabs').children[2].click();assert.match(get('surface').innerHTML,/10 星砂/);
  get('surface').controls[0].click();assert.equal(get('view').hidden,false);
 });
+test('exported game counts slow visible frames and ignores background gaps',()=>{
+ const src=path.join(dir,'slow.xing'),dest=path.join(dir,'slow.html');
+ fs.writeFileSync(src,'帧率目标 60\n游戏 "慢帧" { 圆(8, 10, 3, "#fff") }');
+ run('xing.js','build',src,dest);
+ const {get,ctx,advance}=fixture(fs.readFileSync(dest,'utf8'));
+ advance();
+ for(let i=0;i<3;i++)advance(400);
+ assert.match(get('perf').textContent,/实测 2.5 FPS/);
+ assert.equal(get('view').width,1440);
+ ctx.document.hidden=true;advance(5000);advance(5000);
+ assert.equal(get('view').width,1440);
+ ctx.document.hidden=false;
+ for(let i=0;i<4;i++)advance(400);
+ assert.match(get('perf').textContent,/实测 2.5 FPS.*1080 × 720.*调节 1 次/);
+ assert.equal(get('view').width,1080);
+ assert.equal(get('error').textContent,'');
+});
 test('generated app input and event binding',()=>{
  const {get}=fixture(build('本地清单'));
  const surface=get('surface');const input=surface.controls[0];

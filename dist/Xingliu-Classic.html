@@ -3487,9 +3487,11 @@ body.expand #views{margin-bottom:5px}
     const report=()=>({target,fps,scale:levels[index],switches});
     function observe(dt){
       if(!target)return null;
-      if(!(dt>0)||dt>.25){n=seconds=miss=spare=0;return report();}
+      // A slow visible frame is evidence of load. Only explicit discontinuities
+      // (pause, visibility change, invalid clock) should reset this window.
+      if(!(dt>0)||!Number.isFinite(dt)){n=seconds=miss=spare=0;return report();}
       seconds+=dt;n++;
-      if(n>=24){
+      if(n>=24||seconds>=.8){
         fps=Math.round(n/seconds*10)/10;seconds=n=0;
         miss=fps<target*.88?miss+1:0;
         spare=fps>=target*.98?spare+1:0;
@@ -3580,7 +3582,7 @@ body.expand #views{margin-bottom:5px}
       if(!playing)return;
       let dt=prev?(now-prev)*.001:1/60;
       if(quality){
-        vm.performance=quality.observe(prev?dt:0);
+        vm.performance=quality.observe(prev&&!document.hidden?dt:0);
         draw.resize(vm.performance.scale);
       }
       prev=now;dt=Math.min(.08,dt);
@@ -3728,7 +3730,8 @@ body.expand #views{margin-bottom:5px}
       }
       if(vm.performance){
         const q=vm.performance,d=by('perf');d.hidden=!vm.animated;
-        d.textContent='实测 '+(q.fps??'…')+' FPS　目标 '+q.target+'　画布 '+Math.round(q.scale*720)+' × '+Math.round(q.scale*480)+'　调节 '+q.switches+' 次';
+        const line=(q.fps==null?'正在测量帧率':'实测 '+q.fps+' FPS')+'　目标 '+q.target+'　画布 '+Math.round(q.scale*720)+' × '+Math.round(q.scale*480)+'　调节 '+q.switches+' 次';
+        if(d.textContent!==line)d.textContent=line;
       }
       if(!stage.storageOK&&vm.memory.size)by('storage').hidden=false;
       const s=vm.output.join('\n');if(s!==last){last=s;by('out').textContent=s;by('out').hidden=!s;}

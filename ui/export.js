@@ -37,7 +37,8 @@
       }
       if(vm.performance){
         const q=vm.performance,d=by('perf');d.hidden=!vm.animated;
-        d.textContent='实测 '+(q.fps??'…')+' FPS　目标 '+q.target+'　画布 '+Math.round(q.scale*720)+' × '+Math.round(q.scale*480)+'　调节 '+q.switches+' 次';
+        const line=(q.fps==null?'正在测量帧率':'实测 '+q.fps+' FPS')+'　目标 '+q.target+'　画布 '+Math.round(q.scale*720)+' × '+Math.round(q.scale*480)+'　调节 '+q.switches+' 次';
+        if(d.textContent!==line)d.textContent=line;
       }
       if(!stage.storageOK&&vm.memory.size)by('storage').hidden=false;
       const s=vm.output.join('\n');if(s!==last){last=s;by('out').textContent=s;by('out').hidden=!s;}
