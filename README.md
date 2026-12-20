@@ -1,10 +1,12 @@
 # 星流 0.6
 
+**[在线打开星流工作台](https://douqifeng.github.io/Xingliu/)** · [下载离线版](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/main/dist/Xingliu-0.6.html)
+
 星流是一个实验性编程语言和离线工作台。用中文或英文写函数，把样例、范围保证和交互验证一起放进项目。你可以比较实际修改、运行结果和反例，在采用后保留可恢复的版本。
 
 ## 手机上试一遍
 
-用支持 JavaScript 的浏览器打开 **index.html** 或 **dist/Xingliu-0.6.html**，两者内容相同。下载到 Android 后在文件管理器的下载目录选浏览器打开。若聊天或文件预览器只显示文本，可以改用 GitHub Pages 托管后的网址。工作台支持离线编辑，无需安装 Node、Python 或登录账号。
+点上方「在线打开星流工作台」即可在手机浏览器里编写和运行代码，无需安装或登录。若聊天应用的内置浏览器无法运行，请从菜单选择「在浏览器中打开」。想离线使用，可下载 **Xingliu-0.6.html**，然后从下载目录用浏览器打开。
 
 1. 首次进入「星港防线」，在「编写检查」看见生命为 0 时受 1 点伤害会算出 −1。
 2. 向下滚动到「方案对照」，展开依据。推荐的 F2 保证生命最低为 0。点「采用并复验」，再点「预览」。
@@ -55,4 +57,4 @@ node xing.js desktop examples/本地清单.xing 本地清单.py
 - 浏览器不会测量整个进程的峰值内存。命令行在独立 Node 子进程中实测。运行计时排除了编译、检查样例和屏幕绘制。结果不可直接推算其他设备上的表现。
 - 语言当前主要面向二维互动、界面、静态网页和数值规则。桌面导出依赖 Python、Tk 和 Node。HTML 文件没有打包为 Android APK。
 
-详见 [架构、证据与边界](ARCHITECTURE.md)、[语法说明](language.md) 和 [各项目源码](teams)。根目录可以直接作为静态站点的发布目录。要开启 GitHub Pages，可在仓库 Settings → Pages 中选择 Deploy from a branch，选择 main 和 /(root) 保存。见 [GitHub 发布目录说明](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)。
+详见 [架构、证据与边界](ARCHITECTURE.md)、[语法说明](language.md) 和 [各项目源码](teams)。在线工作台通过 GitHub Pages 发布，使用 `gh-pages` 分支的根目录。更新站点时请把构建生成的 `index.html` 同步到该分支，保留 `.nojekyll`。见 [GitHub 发布目录说明](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)。
