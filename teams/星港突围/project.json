@@ -1,0 +1,12 @@
+{
+  "name": "星港突围",
+  "demo": "future",
+  "description": "预判 3 秒，只执行第一步。把初始生命从 6 调到 7，看看战术为什么改变。",
+  "files": ["战术.xing","星港.xing"],
+  "trials": [
+    {"name":"生命 6 选择伏击","view":"game","expect":{"values":{"生命":5,"回合":1,"战术":"伏击","伤害":3}}},
+    {"name":"生命 7 改为追击","view":"game","params":{"初始生命":7},"expect":{"values":{"生命":5,"回合":1,"战术":"追击","伤害":5}}},
+    {"name":"残血选择躲避","view":"game","params":{"初始生命":2},"expect":{"values":{"生命":4,"战术":"躲避","伤害":1}}},
+    {"name":"第二步根据现状重算","view":"game","steps":[{"tick":1,"pointer":{"tap":true}}],"expect":{"values":{"生命":4,"伤害":6,"回合":2}}}
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name":"三轮派单",
+  "demo":"orders",
+  "description":"三种运力各试送三轮，选择运费最低的可行线路。一次撤销整单，网页同步更新。",
+  "files":["调度.xing","看板.xing"],
+  "trials":[
+    {"name":"发八件","view":"app","steps":[{"event":"自动派单"}],"expect":{"memory":{"线路":"客货车","库存":22,"订单":1,"总运费":10},"rev":1}},
+    {"name":"跨入口核对","view":"app","steps":[{"event":"自动派单"},{"select":"web"}],"expect":{"contains":"已发出 8 件"}},
+    {"name":"发三件","view":"app","params":{"件数":3},"steps":[{"event":"自动派单"}],"expect":{"memory":{"线路":"单车","库存":27,"总运费":4}}},
+    {"name":"撤销整单","view":"app","steps":[{"event":"自动派单"},{"undo":true}],"expect":{"memory":{"库存":30,"订单":0,"总运费":0},"rev":2}},
+    {"name":"库存不够","view":"app","params":{"件数":18},"steps":[{"event":"自动派单"},{"event":"自动派单"}],"expect":{"memory":{"库存":12,"订单":1,"总运费":27},"rev":1,"contains":"没有可行方案"}}
+  ]
+}

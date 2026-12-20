@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101219">
-<title>星流 0.7 · ICA 编程工作台</title>
+<title>星流 0.8 · ICA 编程工作台</title>
 <style>:root{color-scheme:dark;--bg:#0d1016;--panel:#141820;--border:#2a303c;--text:#e6eaf4;--muted:#929caf;--accent:#7debcf;--violet:#b09cff;--mono:"SFMono-Regular",Consolas,"Liberation Mono","Noto Sans Mono CJK SC",monospace;--lh:26px;--size:15px;--pad:18px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Microsoft YaHei","Noto Sans CJK SC",sans-serif;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
@@ -278,6 +278,53 @@ body.expand #views{margin-bottom:5px}
 .x-surface{gap:13px}.x-surface .x-card{padding:13px}.x-surface .x-stat{padding:11px}.x-surface .x-stat span{font-size:12px}.x-surface .x-stat strong{font-size:18px}.x-surface .x-columns,.x-surface .x-row{gap:7px}.x-surface button{padding:9px 12px}.x-surface .x-paragraph{font-size:14px}
 }
 [hidden]{display:none!important}
+
+/* Runtime branch inspector, shared by the browser preview and HTML exports. */
+#timeline{color:#ecf3ff;background:linear-gradient(145deg,#172539,#101827 85%);border:1px solid #2d4056;border-radius:18px;padding:clamp(14px,2vw,24px);min-width:0;font:14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+#timeline .monitor-title{color:#89eacc;display:flex;gap:6px;flex-wrap:wrap;justify-content:space-between;font-size:12px;font-weight:650}
+#timeline .monitor-title small{font:12px/1.5 system-ui;color:#b6c7df}
+#timeline h2{font-size:clamp(20px,2.2vw,26px);letter-spacing:.01em;line-height:1.3;margin:12px 0 3px}
+#timeline .prefs{color:#aec1da;font-size:13px}
+#timeline .routes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:17px 0}
+#timeline button{cursor:pointer;color:inherit;outline-offset:3px;font:600 14px/1.4 system-ui}
+#timeline .routes button{padding:10px 2px;border:1px solid #33465b;background:#162335;border-radius:10px;white-space:normal;min-width:0}
+#timeline .routes i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--h);margin:0 6px 2px 0}
+#timeline .routes small{display:block;color:#b2c1d7;font-size:12px;font-weight:450;margin-top:5px}
+#timeline .routes button[aria-pressed=true]{border-color:var(--h);background:#213247;color:var(--h)}
+#timeline .graph-title{display:flex;align-items:center;gap:5px;justify-content:space-between;flex-wrap:wrap}
+#timeline .graph-title strong{font-size:13px;font-weight:580}
+#timeline .graph-title div{display:flex;gap:3px;flex-wrap:wrap}
+#timeline .graph-title button{background:transparent;border:0;padding:7px 10px;color:#afc2de;font-size:13px}
+#timeline .graph-title button[aria-pressed=true]{color:#bafde8;background:#205049}
+#timeline svg{display:block;width:100%;max-height:214px;margin:3px auto;font:11px system-ui;fill:#96a9c3}
+#timeline .why{border-radius:5px 9px 9px 5px;color:#dbe3ef;font-size:13px;background:#223044;padding:10px 11px;border-left:3px solid var(--h);margin-top:9px}
+#timeline .why b{color:var(--h)}
+#timeline .track-table{max-height:215px;overflow:auto;font-size:13px;font-variant-numeric:tabular-nums;margin-top:5px}
+#timeline .track-row{display:flex;align-items:center;gap:7px;padding:9px 0;border-bottom:1px solid #ffffff12;color:#b9cbdf}
+#timeline .track-row time{min-width:48px}
+#timeline .track-row:last-child{border:0}
+#timeline .track-row>span{display:flex;flex:1;gap:7px 16px;justify-content:flex-end;flex-wrap:wrap}
+#timeline .track-row b{color:#edf2ff}
+#control .stepper{display:flex;align-items:center;gap:8px;flex:1 1 290px;min-width:0}
+#control .stepper label{padding:10px 12px;font-size:14px;gap:6px;flex-wrap:nowrap}
+#control .stepper button{font:600 19px system-ui;min-width:40px;min-height:42px;padding:4px 8px}
+#stagearea{min-width:0}
+body.with-timeline{background:#0b121d}
+body.with-timeline main{width:min(96%,1160px);display:grid;grid-template-columns:minmax(0,1.22fr) minmax(335px,1fr);gap:20px;align-items:start;margin:clamp(12px,2vw,26px) auto}
+@media(max-width:810px){body.with-timeline main{display:block;width:min(94%,640px)}body.with-timeline #timeline{margin-top:12px}}
+@media(max-width:560px){
+body.with-timeline header{gap:5px;margin-bottom:10px}
+body.with-timeline #name{font-size:16px}
+body.with-timeline header button{padding:7px;font-size:12px}
+body.with-timeline #control{margin:10px 0}
+#timeline .routes{margin:12px 0;gap:5px}
+#timeline .routes button{padding:8px 1px}
+#timeline .routes small{font-size:11px}
+#timeline .monitor-title{font-size:11px}
+#timeline h2{margin-top:7px}
+body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
+}
+
 </style>
 </head>
 <body data-view="result">
@@ -308,7 +355,7 @@ body.expand #views{margin-bottom:5px}
       <path fill="#b19bff" d="M9 23q1 8.4 9 9-8 1-9 9-1-8-9-9 8-1 9-9Z"/>
       <path fill="#effff9" d="M35 2q.7 4.8 5.4 5.5Q35.7 8.1 35 13q-.8-4.9-5.5-5.5Q34.2 6.8 35 2Z"/>
     </svg>
-    <strong>星流</strong><span class="wordmark">XINGLIU</span><span class="ver">0.7</span>
+    <strong>星流</strong><span class="wordmark">XINGLIU</span><span class="ver">0.8</span>
   </div>
   <span class="vr"></span>
   <button id="examples" class="chip" aria-label="示例库"><svg><use href="#i-grid"/></svg>示例<span class="long">库</span><svg class="arrow"><use href="#i-fold"/></svg></button>
@@ -340,7 +387,7 @@ body.expand #views{margin-bottom:5px}
     <div id="shortcuts"></div>
     <div class="foot">
       <svg id="savedIcon"><use href="#i-check"/></svg><span id="saved">本机草稿</span>
-      <span class="spacer"></span><span id="position"></span><i></i>星流 0.7
+      <span class="spacer"></span><span id="position"></span><i></i>星流 0.8
     </div>
   </section>
   <section class="panel result">
@@ -388,14 +435,14 @@ body.expand #views{margin-bottom:5px}
 </dialog>
 <input type="file" id="openFile" accept=".xing,.txt,text/plain" hidden>
 <div id="toast" role="status" hidden></div>
-<script id="engine">/* 星流 Xingliu 0.7.0 | independent lexer, parser and interpreter | no dependencies */
+<script id="engine">/* 星流 Xingliu 0.8.0 | independent lexer, parser and interpreter | no dependencies */
 (function (root, factory) {
   'use strict';
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Xingliu = factory();
 })(globalThis, function () {
   'use strict';
-  const VERSION = '0.7.0';
+  const VERSION = '0.8.0';
   const own = (obj,k) => Object.prototype.hasOwnProperty.call(obj,k);
   const MAX_LIST = 12000, MAX_TEXT = 64000, MAX_SOURCE = 100000;
   class XingError extends Error {
@@ -552,6 +599,13 @@ body.expand #views{margin-bottom:5px}
       const t=this.t,k=t.k;
       if(k==='id'&&['目标','goal'].includes(t.v)&&this.a[this.i+1]?.k==='id'){
         if(!top)syntax(t,'目标只能放在顶层。');
+        let j=this.i+2;
+        if(this.a[j]?.k==='('){
+          j++;while(['id',',','nl'].includes(this.a[j]?.k))j++;
+          if(this.a[j]?.k===')')j++;
+        }
+        while(this.a[j]?.k==='nl')j++;
+        if(this.a[j]?.k==='{')return futureTarget(this,t);
         return readGoal(this,t);
       }
       if(k==='id'&&['帧率目标','targetFPS'].includes(t.v)&&this.a[this.i+1]?.k==='num'){
@@ -678,6 +732,7 @@ body.expand #views{margin-bottom:5px}
     }
     atom() {
       const t=this.t, k=t.k;
+      if(k==='id'&&t.v==='想象未来'&&['num','id','('].includes(this.a[this.i+1]?.k))return readFuture(this,t);
       if(this.eat('preview')||this.eat('can')){
         this.need('(');const task=this.expr();let query;
         if(k==='preview'&&this.eat(',')){this.nl();query=this.expr();}
@@ -748,7 +803,7 @@ body.expand #views{margin-bottom:5px}
       const seen=new Set();
       for(const s of surfaces){if(seen.has(s.kind))syntax(s.t,'同一个入口只能定义一次。');seen.add(s.kind);}
       if(settings.length&&!frames.length&&!surfaces.some(s=>s.kind==='game'))syntax(settings[0].t,'帧率目标需要游戏或每帧入口。');
-      return {fps:settings[0]?.fps,goals:body.filter(b=>b.goal).map(b=>b.goal),pending:body.find(s=>s.op==='bind'&&s.val.op==='fn'&&!s.val.block&&s.val.body.op==='id'&&s.val.body.name==='待补')?.name,laws:body.filter(s=>s.op==='law'),cases:body.filter(s=>s.op==='example'),body:body.filter(s=>!['frame','surface','rule','example','law'].includes(s.op)),rules:body.filter(s=>s.op==='rule'),surfaces,frame:frames[0]||null};
+      return {hasFuture:src.includes('想象未来'),fps:settings[0]?.fps,goals:body.filter(b=>b.goal).map(b=>b.goal),pending:body.find(s=>s.op==='bind'&&s.val.op==='fn'&&!s.val.block&&s.val.body.op==='id'&&s.val.body.name==='待补')?.name,laws:body.filter(s=>s.op==='law'),cases:body.filter(s=>s.op==='example'),body:body.filter(s=>!['frame','surface','rule','example','law'].includes(s.op)),rules:body.filter(s=>s.op==='rule'),surfaces,frame:frames[0]||null};
     } catch(e){throw safeError(e);}
   }
 
@@ -925,6 +980,7 @@ body.expand #views{margin-bottom:5px}
       this.program=program;this.opts=opts;
       this.base=new Env();this.main=new Env(this.base);
       this.draw=opts.draw||null;this.width=720;this.height=480;
+      this.lastFuture=null;this.imagining=false;
       this.memory=new Map();this.undoStack=[];this.redoStack=[];this.tx=null;this.checking=false;
       this.ui=null;this.views=program.surfaces.map(s=>({kind:s.kind,name:s.name}));this.current=null;this.nodes=null;this.events=[];
       this.viewMode=false;this.rev=0;this.parameters=[];this.output=[];this.trace=[];this.frameCount=0;
@@ -954,6 +1010,11 @@ body.expand #views{margin-bottom:5px}
         try{for(const c of this.constants)encode(c,{},tally);}
         catch(e){this.historyError=e.message;this.track=0;this.rewindable=false;}
       }
+    }
+    decision(){
+      const copy=x=>x instanceof Q?display(x):x instanceof Record?Object.fromEntries(Array.from(x.fields,([k,v])=>[k,copy(v)])):
+        Array.isArray(x)?x.map(copy):x;
+      return copy(this.lastFuture);
     }
     snapshot(t=this.active){
       const obj=Object.create(null),count={n:0};
@@ -985,6 +1046,7 @@ body.expand #views{margin-bottom:5px}
       if(this.tx)fail(t,'不能在一个事务中开启另一个独立事务。');
       const writes=new Map();this.tx=writes;
       const n=this.output.length,len=this.outSize,trace=this.trace.length;
+      const seed=this.seed,future=this.lastFuture;
       let commit=false;
       try{
         const answer=job();
@@ -994,7 +1056,7 @@ body.expand #views{margin-bottom:5px}
         if(changes.length){
           this.snapshot(t);
           if(!sandbox){
-            this.undoStack.push({name,changes});
+            this.undoStack.push({name,changes,seed,seedAfter:this.seed,future,futureAfter:this.lastFuture});
             if(this.undoStack.length>80)this.undoStack.shift();
             this.redoStack.length=0;this.rev++;
           }
@@ -1003,7 +1065,7 @@ body.expand #views{margin-bottom:5px}
       }finally{
         if(!commit){
           for(const [s,old] of writes)s.value=old;
-          this.output.length=n;this.outSize=len;this.trace.length=trace;
+          this.output.length=n;this.outSize=len;this.trace.length=trace;this.seed=seed;this.lastFuture=future;
         }
         this.tx=null;
       }
@@ -1014,6 +1076,8 @@ body.expand #views{margin-bottom:5px}
       const change=from.at(-1);if(!change)return false;
       for(const c of change.changes)c.slot.value=redo?c.next:c.prev;
       try{this.validate();}catch(e){for(const c of change.changes)c.slot.value=redo?c.prev:c.next;throw e;}
+      if(change.seed!==change.seedAfter)this.seed=redo?change.seedAfter:change.seed;
+      this.lastFuture=redo?change.futureAfter:change.future;
       from.pop();to.push(change);this.rev++;return true;
     }
     select(kind){
@@ -1084,7 +1148,7 @@ body.expand #views{margin-bottom:5px}
       const values=this.dynamic.map(([,s])=>s.value);
       const tally={n:0};
       for(const value of values)encode(value,{},tally);
-      return {program:this.program,constants:this.constants,time:this.totalTime,frame:this.frameCount,seed:this.seed,values,
+      return {future:this.lastFuture,program:this.program,constants:this.constants,time:this.totalTime,frame:this.frameCount,seed:this.seed,values,
         params:Object.fromEntries(this.parameters.map(p=>[p.name,p.value]))};
     }
     restore(s){
@@ -1094,7 +1158,7 @@ body.expand #views{margin-bottom:5px}
         this.constants=s.constants;this.stable.forEach(([,slot],i)=>slot.value=s.constants[i]);
       }
       this.dynamic.forEach(([,slot],i)=>slot.value=s.values[i]);
-      this.totalTime=s.time;this.frameCount=s.frame;this.seed=s.seed;
+      this.totalTime=s.time;this.frameCount=s.frame;this.seed=s.seed;this.lastFuture=s.future||null;
       this.input(0,{});this.history.length=0;
       return this;
     }
@@ -1121,6 +1185,7 @@ body.expand #views{margin-bottom:5px}
     cost(n,t){this.budget-=n;if(this.budget<0)guard(t,'这次执行超过了运算上限。');}
     text(str,t){this.bytes-=str.length;if(this.bytes<0)guard(t,'这次生成的文字太多了。');return textLimit(str,t);}
     log(str,t){
+      if(this.checking)fail(t,'只读条件中不能输出。');
       if(this.output.length>=500||(this.outSize+=str.length)>MAX_TEXT)guard(t,'控制台输出太多了。');
       this.output.push(str);
     }
@@ -1243,6 +1308,7 @@ body.expand #views{margin-bottom:5px}
       const t=s.t;this.active=t;this.cost(1,t);
       switch(s.op){
         case 'literal':return s.v;
+        case 'future':return interpretFuture(this,s,e);
         case 'preview':case 'can':{
           if(this.tx||this.checking)fail(t,'预演和可行不能嵌套在动作、约束或另一次预演里。');
           try{
@@ -1353,6 +1419,7 @@ body.expand #views{margin-bottom:5px}
       for(const name of names.split(' '))vm.base.define(name,new Fn(name,{min,max,native:func}),{});
     };
     for(const name of ['圆周率','PI','π'])vm.base.define(name,Math.PI,{});
+    def('最近决策 lastDecision',0,()=>vm.lastFuture);
     def('按键 keyDown',1,([s],t)=>{
       const key=string(s,t);
       const names=new Map([['左','ArrowLeft'],['右','ArrowRight'],['上','ArrowUp'],['下','ArrowDown'],['空格','Space']]);
@@ -1460,7 +1527,7 @@ body.expand #views{margin-bottom:5px}
     }
     def('距离 dist',4,([x,y,a,b],t)=>finite(Math.hypot(number(x,t)-number(a,t),number(y,t)-number(b,t)),t));
     def('限制 clamp',3,([x,lo,hi],t)=>{if(number(lo,t)>number(hi,t))fail(t,'下限不能大于上限。');return Math.max(lo,Math.min(hi,number(x,t)));});
-    def('随机 random',0,([a=0,b=1],t)=>{if(vm.tx||vm.checking)fail(t,'动作和约束中不能随机取值。','先用独立语句生成随机数，再把变量传给动作。');return finite(number(a,t)+vm.random()*(number(b,t)-a),t);},2);
+    def('随机 random',0,([a=0,b=1],t)=>{if((vm.tx&&!vm.imagining)||vm.checking)fail(t,'动作和约束中不能随机取值。','先用独立语句生成随机数，再把变量传给动作。');return finite(number(a,t)+vm.random()*(number(b,t)-a),t);},2);
     def('采样 noise',1,([seed],t)=>{const n=Math.sin(number(seed,t)*12.9898)*43758.5453;return finite(n-Math.floor(n),t);});
     def('色彩 hsl',3,([h,s,l,a=1],t)=>{
       [h,s,l,a].forEach(x=>number(x,t));
@@ -1496,6 +1563,186 @@ body.expand #views{margin-bottom:5px}
       },req.length+opt.length);
     }
   }
+  /* --- FUTURE --- */
+  // Native time branches. The parser keeps all new words contextual.
+  function readFuture(a,t,wrapper=false) {
+    a.i++;
+    const horizon=a.expr();
+    const byCount=a.t.k==='id'&&a.t.v==='步';
+    if(byCount)a.i++;
+    const interval=a.eat('step')?a.expr():null;
+    const plans=[],rules=[],ranks=[];
+    let common=null,watch=null,mode=null;
+    const word=()=>a.t.k==='id'?a.t.v:'';
+    function clause(){
+      const start=a.t,k=word();a.i++;
+      if(k==='方案'){
+        const name=a.name();
+        if(plans.some(b=>b.name===name))syntax(start,'重复的方案「'+name+'」。');
+        let body;
+        if(a.t.k==='{')body=a.suite();
+        else {
+          const val=a.eat('=>')?a.expr():ast('call',start,{fn:ast('id',start,{name}),args:[]});
+          body=[ast('do',start,{val})];
+        }
+        plans.push({name,body,t:start});
+      }else if(k==='每步'){
+        if(common)syntax(start,'每步代码块只能写一次。');
+        common=a.suite();
+      }else if(k==='始终'||k==='保证'){
+        const check=a.expr(),msg=a.eat(',')?a.expr():null;
+        rules.push({t:start,always:k==='始终',check,msg});
+      }else if(k==='观察'){
+        if(watch)syntax(start,'观察只写一次。多个值可以写成记录。');
+        watch=a.expr();
+      }else if(k==='优先'){
+        const sign=a.t;
+        if(sign.k!=='id'||!/^最[大小]/u.test(sign.v))syntax(sign,'请写「优先 最大 伤害」或「优先 最小 成本」。');
+        a.i++;
+        const value=sign.v.length>2?ast('id',sign,{name:sign.v.slice(2)}):a.expr();
+        ranks.push({t:start,max:sign.v.startsWith('最大'),value});
+      }else if(k==='采用'){
+        if(mode)syntax(start,'请只指定一次采用方式。');
+        mode=a.name();
+        if(!['仅推演','首步','最优未来'].includes(mode))syntax(start,'采用方式可选 仅推演、首步、最优未来。');
+      }else syntax(start,'想象未来中需要方案、每步、始终、保证、观察、优先或采用。');
+      if(!['nl',';','}'].includes(a.t.k))syntax(a.t,'请把每条推演指令写在单独一行。');
+      a.sep();
+    }
+    const loop=a.loop,func=a.func;
+    a.loop=a.func=0;
+    a.nl();a.need('{','想象未来后需要 { 方案 … }。');a.sep();
+    while(a.t.k!=='}'&&a.t.k!=='eof')clause();
+    a.need('}');
+    if(wrapper){
+      a.sep();
+      while(a.t.k!=='}'&&a.t.k!=='eof')clause();
+      a.need('}');
+    }
+    a.loop=loop;a.func=func;
+    if(plans.length<1||plans.length>16)syntax(t,'想象未来需要 1 到 16 个方案。');
+    if(!ranks.length||ranks.length>8)syntax(t,'请写 1 到 8 条优先条件。');
+    if(!mode)syntax(t,'请明确写出「采用 仅推演」「采用 首步」或「采用 最优未来」。');
+    return ast('future',t,{horizon,byCount,interval,plans,common,rules,ranks,watch,mode});
+  }
+  function futureTarget(a,t){
+    a.i++;
+    const name=a.name(),params=a.eat('(')?a.sequence(')',()=>a.name()):[];
+    if(new Set(params).size!==params.length)syntax(t,'目标参数名称重复。');
+    a.nl();a.need('{');a.sep();
+    const start=a.t;
+    if(start.k!=='id'||start.v!=='想象未来')syntax(start,'决策目标内应写一个想象未来。');
+    const body=readFuture(a,start,true);
+    return ast('bind',t,{name,mutable:false,val:ast('fn',t,{name,params,block:false,body})});
+  }
+  function interpretFuture(vm,s,e){
+    const scope=i=>{const a=new Env(e);a.define('第几步',i,s.t);return a;};
+    const evalAt=x=>x?i=>vm.val(x,scope(i)):null,run=b=>b?i=>vm.exec(b,scope(i)):null;
+    return simulate(vm,s.t,{
+      horizon:()=>vm.val(s.horizon,e),byCount:s.byCount,interval:s.interval?()=>vm.val(s.interval,e):null,
+      mode:s.mode,plans:s.plans.map(b=>({name:b.name,run:run(b.body)})),common:run(s.common),
+      watch:evalAt(s.watch),rules:s.rules.map(b=>({t:b.t,always:b.always,check:evalAt(b.check),msg:evalAt(b.msg)})),
+      ranks:s.ranks.map(b=>({t:b.t,max:b.max,label:b.value.op==='id'?b.value.name:'',value:evalAt(b.value)}))
+    });
+  }
+  const futureRecord=obj=>new Record(new Map(Object.entries(obj)));
+  function simulate(vm,t,f){
+    if(vm.imagining||vm.checking)fail(t,'想象未来不能嵌套或放在约束检查里。');
+    if(vm.viewMode&&!vm.tx&&f.mode!=='仅推演')fail(t,'刷新界面时只能采用 仅推演，请把实际决策放进按钮动作。');
+    const read=fn=>{const prev=vm.checking;vm.checking=true;try{return fn();}finally{vm.checking=prev;}};
+    const seconds=q=>{
+      if(!(q instanceof Q)||!sameDim(q,quantity(1,'秒',t))||q.n<=0)fail(t,'请给出正的时间，例如 3秒 步长 500毫秒，或用 3步。');
+      return q.n;
+    };
+    const horizon=read(f.horizon),dt=f.interval?seconds(read(f.interval)):1;
+    const ratio=f.byCount?integer(horizon,t):seconds(horizon)/dt,n=Math.round(ratio);
+    if(!Number.isFinite(ratio)||Math.abs(ratio-n)>1e-9||n<1||n>256||n*f.plans.length>1024)
+      fail(t,'推演时长须为步长的整数倍，每个方案 1 至 256 步，合计最多 1024 步。');
+    finite(vm.totalTime+n*dt,t);
+    const seed=vm.seed,outer=vm.tx,active=vm.active,checking=vm.checking;
+    const clock=['时间','time','间隔','dt'].map(k=>vm.base.vars.get(k));
+    const saved=clock.map(x=>x.value);
+    const out=vm.output.length,size=vm.outSize,tr=vm.trace.length;
+    const restore=()=>{
+      for(const [slot,prev] of vm.tx)slot.value=prev;
+      vm.tx=outer;vm.seed=seed;vm.active=active;vm.checking=checking;
+      vm.output.length=out;vm.outSize=size;vm.trace.length=tr;
+      clock.forEach((x,i)=>x.value=saved[i]);vm.imagining=false;
+    };
+    const report=[],tally={n:0};
+    let best=null;
+    const take=()=>{
+      const writes=[];
+      for(const [slot,old] of vm.tx)if(!Object.is(old,slot.value))writes.push([slot,slot.value]);
+      vm.cost(writes.length+1,t);
+      return {writes,seed:vm.seed,out:vm.output.slice(out),size:vm.outSize,trace:vm.trace.slice(tr)};
+    };
+    function better(scores){
+      if(!best)return true;
+      for(let i=0;i<scores.length;i++){
+        const a=scores[i],b=best.scores[i];
+        match(a,b,f.ranks[i].t);
+        if(!equals(a,b))return f.ranks[i].max?mag(a)>mag(b):mag(a)<mag(b);
+      }
+      return false;
+    }
+    for(const plan of f.plans){
+      vm.tx=new Map();vm.imagining=true;
+      const trail=[];
+      let first=null,violation=null,scores=[],i=0;
+      try{
+        for(i=1;i<=n;i++){
+          vm.cost(5,t);
+          clock[0].value=clock[1].value=vm.totalTime+i*dt;
+          clock[2].value=clock[3].value=dt;
+          plan.run(i);if(f.common)f.common(i);
+          const observation=f.watch?read(()=>f.watch(i)):null;
+          if(f.watch){
+            const before=tally.n;
+            encode(observation,t,tally);vm.cost(tally.n-before,t);
+            trail.push(futureRecord({步:i,秒:i*dt,观测:observation}));
+          }
+          try{vm.validate();}catch(e){
+            if(!(e instanceof XingError)||e.kind!=='违反约束')throw e;
+            violation={step:i,line:e.line,msg:e.message};
+          }
+          for(const r of f.rules){
+            if(violation||(!r.always&&i!==n))continue;
+            if(!truth(read(()=>r.check(i)),r.t)){
+              violation={step:i,line:r.t.line,msg:r.msg?string(read(()=>r.msg(i)),r.t):r.always?'未满足过程条件':'未满足终点条件'};
+            }
+          }
+          if(violation)break;
+          if(i===1&&f.mode==='首步')first=take();
+        }
+        if(!violation){
+          scores=f.ranks.map(r=>{
+            const value=read(()=>r.value(n));if(!numeric(value))expected(value,r.t,'数值评分');
+            return value;
+          });
+          if(better(scores))best={name:plan.name,scores,delta:f.mode==='仅推演'?null:first||take()};
+        }
+        report.push(futureRecord({名称:plan.name,通过:!violation,评分:scores,轨迹:trail,
+          淘汰步:violation?.step??0,行:violation?.line??0,原因:violation?.msg??''}));
+      }catch(e){
+        if(e instanceof XingError)e.calls.push({name:'方案 '+plan.name+' · 第 '+Math.min(i,n)+' 步',line:t.line});
+        throw e;
+      }finally{restore();}
+    }
+    const result=futureRecord({按步:f.byCount,优先级:f.ranks.map((r,j)=>(r.max?'最大':'最小')+' '+(r.label||'指标 '+(j+1))),成功:!!best,方案:best?.name??'',方式:f.mode,评分:best?.scores??[],步数:n,
+      每步秒数:dt,已执行步数:best?.delta?(f.mode==='首步'?1:n):0,分支:report});
+    if(best?.delta){
+      const delta=best.delta;
+      const apply=()=>{
+        for(const [slot,value] of delta.writes)vm.assign(slot,value,t);
+        vm.lastFuture=result;vm.seed=delta.seed;vm.outSize=delta.size;
+        vm.output.push(...delta.out);vm.trace.push(...delta.trace);
+      };
+      if(outer)apply();else vm.transaction(apply,false,t,'决策 '+best.name);
+    }else vm.lastFuture=result;
+    return result;
+  }
+  /* --- END FUTURE --- */
   /* --- OBJECTIVE --- */
   // A finite integer relation plus an optimization direction, compiled to a
   // callable total function on the declared domain (and nowhere else).
@@ -2143,7 +2390,23 @@ body.expand #views{margin-bottom:5px}
       return {js:this.builtins.get(name)+'.value',mutable:false};
     }
     local(name,mutable){
-      const id=this.ident();this.locals.set(name,{js:id,mutable,depth:this.fnDepth});return id;
+      const id=this.ident(),boxed=mutable&&this.program.hasFuture;
+      this.locals.set(name,{js:boxed?id+'.value':id,slot:boxed?id:null,mutable,depth:this.fnDepth});return id;
+    }
+    future(e){
+      const point=this.at(e.t),outer=this.locals;
+      const horizon=this.expression(e.horizon),interval=e.interval?'()=>('+this.expression(e.interval)+')':'null';
+      this.locals=new Map(outer);
+      const i=this.local('第几步',false);
+      const block=b=>b?i+'=>{'+this.block(b,false,new Set(['第几步']))+'}':'null';
+      const evalAt=x=>x?i+'=>('+this.expression(x)+')':'null';
+      const plans=e.plans.map(b=>'{name:'+jsonCode(b.name)+',run:'+block(b.body)+'}');
+      const rules=e.rules.map(b=>'{t:'+this.at(b.t)+',always:'+b.always+',check:'+evalAt(b.check)+',msg:'+evalAt(b.msg)+'}');
+      const ranks=e.ranks.map(b=>'{t:'+this.at(b.t)+',max:'+b.max+',label:'+jsonCode(b.value.op==='id'?b.value.name:'')+',value:'+evalAt(b.value)+'}');
+      const extra=',common:'+block(e.common)+',watch:'+evalAt(e.watch);
+      this.locals=outer;
+      return 'H.simulate(V,'+point+',{horizon:()=>('+horizon+'),byCount:'+e.byCount+',interval:'+interval+
+        ',mode:'+jsonCode(e.mode)+',plans:['+plans.join(',')+'],rules:['+rules.join(',')+'],ranks:['+ranks.join(',')+']'+extra+'})';
     }
     expression(e){
       const t=['str','get','call','unary','bin'].includes(e.op)?this.at(e.t):null,v=x=>this.expression(x);
@@ -2166,6 +2429,7 @@ body.expand #views{margin-bottom:5px}
           return 'H.string(V,['+e.parts.map(x=>typeof x==='string'?jsonCode(x):'H.show('+v(x)+','+t+')').join(',')+'],'+t+')';
         case 'get':return 'H.get(V,'+v(e.x)+','+v(e.key)+','+t+')';
         case 'record':return 'H.record(['+e.items.map(([k,a])=>'['+jsonCode(k)+','+v(a)+']').join(',')+'])';
+        case 'future':return this.future(e);
         case 'fn':return this.fn(e);
         case 'call':return 'V.call('+v(e.fn)+',['+e.args.map(v).join(',')+'],'+t+')';
         case 'unary':
@@ -2215,7 +2479,8 @@ body.expand #views{margin-bottom:5px}
               s+=slot.id+'=H.bind(V,'+jsonCode(b.name)+','+x+','+(!!b.mutable)+','+t+');';
             }else{
               const id=this.local(b.name,!!b.mutable);
-              s+=(b.mutable?'let ':'const ')+id+'='+value+';';
+              if(b.mutable&&this.program.hasFuture)s+='const '+id+'={value:'+value+'};';
+              else s+=(b.mutable?'let ':'const ')+id+'='+value+';';
             }
             break;
           }
@@ -2225,7 +2490,10 @@ body.expand #views{margin-bottom:5px}
             if((this.program.frame||this.program.surfaces.length)&&!r.id&&r.depth!==this.fnDepth)
               this.skip('局部变量可能被闭包跨帧修改');
             const rhs=this.expression(b.val),dst=r.id?r.id+'.value':r.js;
-            if(b.sign==='=')s+=dst+'='+rhs+';';
+            if(this.program.hasFuture){
+              const temp=this.ident();s+='const '+temp+'='+rhs+';';
+              s+='V.assign('+(r.id||r.slot)+','+(b.sign==='='?temp:this.binary(b.sign[0],r.js,temp,t))+','+t+');';
+            }else if(b.sign==='=')s+=dst+'='+rhs+';';
             else{
               const temp=this.ident();s+='const '+temp+'='+rhs+';';
               s+=dst+'='+this.binary(b.sign[0],r.js,temp,t)+';';
@@ -2287,7 +2555,7 @@ body.expand #views{margin-bottom:5px}
   }
   const isNumPair=(a,b)=>typeof a==='number'&&typeof b==='number';
   const fastHelpers={
-    objective:objectiveFunction,
+    simulate,objective:objectiveFunction,
     bin:binary,truth,pos:(line,col)=>({line,col}),q:(n,d,u)=>new Q(n,d,u),
     fn:(name,params,compiled)=>new Fn(name,{params,compiled}),
     bind(vm,name,value,mut,t){vm.main.define(name,value,t,mut);return vm.main.vars.get(name);},
@@ -2652,7 +2920,7 @@ body.expand #views{margin-bottom:5px}
         if(b.op!=='bind'&&b.op!=='param')continue;
         if(globals.has(b.name))note(b.t,'「'+b.name+'」重复声明，第一次在 '+at(globals.get(b.name).t).file+'。');
         globals.set(b.name,b);
-        const kind=b.goal?'目标':b.memory?'记忆':b.op==='param'?'参数':b.val.op==='fn'?(b.val.action?'动作':'函数'):'变量';
+        const kind=b.val?.body?.op==='future'?'决策':b.goal?'目标':b.memory?'记忆':b.op==='param'?'参数':b.val.op==='fn'?(b.val.action?'动作':'函数'):'变量';
         declared.set(b,make(b.name,kind,b));
         if(!b.mutable&&b.op==='bind'&&b.val.op==='literal')constants.set(b.name,b.val.v);
         if(synthesis.isHole(b))pending.push(b.name);
@@ -2700,6 +2968,15 @@ body.expand #views{margin-bottom:5px}
             break;
           }
           case 'unary':expr(e.x,env);break;
+          case 'future':{
+            expr(e.horizon,env);expr(e.interval,env);
+            const step=new Set([...env,'第几步']);
+            for(const plan of e.plans)body(plan.body,new Set(step),new Set(['第几步']));
+            if(e.common)body(e.common,new Set(step),new Set(['第几步']));
+            for(const r of e.rules){expr(r.check,step);expr(r.msg,step);}
+            for(const r of e.ranks)expr(r.value,step);
+            expr(e.watch,step);break;
+          }
           case 'preview':case 'can':expr(e.task,env);expr(e.query,env);break;
         }
       }
@@ -3248,6 +3525,7 @@ body.expand #views{margin-bottom:5px}
             const persistent=[...v.main.vars].filter(([,slot])=>slot.mutable&&!(slot.value instanceof Fn))
               .map(([n,slot])=>[n,encode(slot.value,{}, {n:0})]);
             changes.push(['vars',persistent]);
+            if(v.lastFuture)changes.push(['decision',encode(v.lastFuture,{},{n:0}),v.seed]);
             traces.push(key(changes));outcomes.push({name:s.name||s.view||'启动',state:v.snapshot(),output:v.output,values,rev:v.rev,shapes:v.shapes});
           }
         }catch(e){throw Error('「'+(s.name||s.view||'启动')+'」'+e.message);}
@@ -3688,7 +3966,69 @@ body.expand #views{margin-bottom:5px}
     if(p&&!p.body.some(b=>b.memory))return {};
     return {key:key(name,src,p),legacyKey:legacyKey(name,src)};
   }
-  return {markup,mount,tabs,title,key,legacyKey,storage,esc};
+  // Render source-defined decisions only. The game and shipping demos use this same viewer.
+  function decision(v,node){
+    const d=v.decision();
+    node.hidden=!d;
+    if(!d){node.replaceChildren();node.onclick=null;return;}
+    const rows=d.分支,colors=['#ffb178','#7ee7c7','#abacff','#7dc7ff','#feb0ce','#d7dc87'];
+    let chosen=Math.max(0,rows.findIndex(x=>x.名称===d.方案));
+    const keys=[];
+    const parts=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)?x:{观测:x};
+    const fmt=x=>typeof x==='number'?String(+x.toPrecision(7)):typeof x==='string'?x:JSON.stringify(x);
+    const show=x=>esc(fmt(x)?.slice(0,140));
+    for(const row of rows)for(const p of row.轨迹){
+      for(const [k,value] of Object.entries(parts(p.观测)))if(typeof value==='number'&&!keys.includes(k)&&keys.length<8)keys.push(k);
+    }
+    let column=0;
+    const color=i=>colors[i%colors.length];
+    const xAt=step=> (d.步数===1?170:34+276*(step-1)/(d.步数-1));
+    const clock=i=>d.按步?'第 '+i+' 步':fmt(i*d.每步秒数)+' s';
+    function chart(){
+      if(!keys.length)return '';
+      const metric=keys[column],val=p=>parts(p.观测)[metric],points=rows.flatMap(r=>r.轨迹.map(val)).filter(Number.isFinite);
+      const low=Math.min(0,...points),high=Math.max(1,...points),mid=high/2+low/2;
+      const yAt=n=>119-98*((n/2-low/2)/(high/2-low/2));
+      const ticks=d.步数<=6?Array.from({length:d.步数},(_,i)=>i+1):[1,Math.round(d.步数/2),d.步数];
+      const grid=[low,mid,high].map(n=>`<path d="M34 ${yAt(n)}H315" stroke="#314253" stroke-dasharray="3 3"/><text x="25" y="${yAt(n)+4}" text-anchor="end">${show(n)}</text>`).join('');
+      const labels=ticks.map(i=>`<text x="${xAt(i)}" y="143" text-anchor="middle">${clock(i)}</text>`).join('');
+      const lines=rows.map((r,i)=>{
+        const dots=r.轨迹.filter(p=>Number.isFinite(val(p)));
+        const xy=p=>xAt(p.步)+','+yAt(val(p));
+        const marks=dots.filter((p,j)=>dots.length<=12||j===0||j===dots.length-1).map(p=>{
+          const x=xAt(p.步),y=yAt(val(p));
+          return p.步===r.淘汰步?`<path d="M${x-4} ${y-4}l8 8m-8 0l8-8" stroke-width="3"/>`:`<circle cx="${x}" cy="${y}" r="3.5" stroke-width="2" fill="#111c2d"/>`;
+        }).join('');
+        return `<g stroke="${color(i)}" opacity="${i===chosen?1:.58}"><polyline points="${dots.map(xy).join(' ')}" stroke-width="${i===chosen?3.5:2}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>${marks}</g>`;
+      });
+      lines.push(lines.splice(chosen,1)[0]);
+      return `<div class="graph-title"><strong>各方案的预测值</strong><div>${keys.map((k,i)=>`<button data-metric="${i}" aria-pressed="${i===column}">${esc(k)}</button>`).join('')}</div></div><svg role="img" aria-label="各方案的${esc(metric)}变化" viewBox="0 0 340 154">${grid}${labels}${lines.join('')}</svg>`;
+    }
+    function draw(){
+      const r=rows[chosen],header=d.成功?(d.已执行步数?'已采用':'仅推演')+' · '+d.方案:'所有方案均未通过';
+      const total=d.按步?d.步数+' 步':fmt(d.每步秒数*d.步数)+' 秒';
+      const desc='推演 '+total+'，'+(d.已执行步数?'已执行 '+d.已执行步数+' 步':'未改变状态');
+      const note=r.通过?(d.方案===r.名称?'按优先条件选中':'通过约束，未胜出')+'　评分 '+r.评分.map(show).join(' / '):
+        '第 '+r.淘汰步+' 步淘汰 · '+esc(r.原因)+'（第 '+r.行+' 行）';
+      const table=r.轨迹.map(p=>`<div class="track-row"><time>${clock(p.步)}</time><span>${Object.entries(parts(p.观测)).map(([k,value])=>`<span>${esc(k)} <b>${show(value)}</b></span>`).join('')}</span></div>`).join('');
+      node.innerHTML=`<div class="monitor-title"><span>ICA　/　决策回放</span><small>${esc(desc)}</small></div>
+        <h2 aria-live="polite">${esc(header)}</h2>
+        <div class="prefs">${d.优先级.map(esc).join('　→　')}</div>
+        <div class="routes">${rows.map((row,i)=>`<button type="button" data-plan="${i}" style="--h:${color(i)}" aria-pressed="${chosen===i}"><i></i>${esc(row.名称)}<small>${row.通过?(row.名称===d.方案?'选中 · ':'评分 ')+show(row.评分[0]):'第 '+row.淘汰步+' 步淘汰'}</small></button>`).join('')}</div>
+        ${chart()}<div class="why" style="--h:${color(chosen)}"><b>${esc(r.名称)}</b>　${note}</div>
+        <div class="track-table">${table}</div>`;
+    }
+    node.onclick=e=>{
+      const b=e.target.closest('button');
+      if(!b)return;
+      if(b.dataset.plan!=null)chosen=+b.dataset.plan;
+      else if(b.dataset.metric!=null)column=+b.dataset.metric;
+      else return;
+      draw();
+    };
+    draw();
+  }
+  return {markup,mount,tabs,title,key,legacyKey,storage,esc,decision};
 });
 </script>
 <script>(function(root,factory){
@@ -3700,7 +4040,7 @@ body.expand #views{margin-bottom:5px}
     const by=id=>document.getElementById(id);
     const params=Object.assign(Object.create(null),bundle.params);
     const keys=XingViews.storage(bundle.name,bundle.source,compiled||Xingliu.compile(bundle.source));
-    let last=null,signature='',timer=0;
+    let rendered=null,last=null,signature='',timer=0;
     function warn(msg){clearTimeout(timer);by('warn').textContent=msg;by('warn').hidden=false;timer=setTimeout(()=>by('warn').hidden=true,3500);}
     function update(vm,first){
       if(first){
@@ -3724,9 +4064,23 @@ body.expand #views{margin-bottom:5px}
               if(stage.vm?.rewindable){stage.vm.tune({[p.name]:+input.value});if(!stage.playing){stage.play();by('play').textContent='暂停';}}
               else run(vm.current?.kind);
             };
-            by('control').append(label);
+            if(bundle.source.includes('想象未来')){
+              const wrap=document.createElement('div');wrap.className='stepper';
+              const btn=(sign,word,icon)=>{
+                const b=document.createElement('button');b.type='button';b.textContent=icon;
+                b.setAttribute('aria-label',word+p.name);
+                b.onclick=()=>{input.value=Math.min(p.max,Math.max(p.min,+input.value+sign*p.step));input.oninput();};
+                return b;
+              };
+              wrap.append(btn(-1,'降低','−'),label,btn(1,'增加','＋'));by('control').append(wrap);
+            }else by('control').append(label);
           }
         }
+      }
+      if(rendered!==vm.lastFuture){
+        rendered=vm.lastFuture;
+        XingViews.decision(vm,by('timeline'));
+        document.body.classList.toggle('with-timeline',!!rendered);
       }
       if(vm.performance){
         const q=vm.performance,d=by('perf');d.hidden=!vm.animated;
@@ -3749,7 +4103,7 @@ body.expand #views{margin-bottom:5px}
         if(el){el.querySelector('input').value=p.value;el.querySelector('b').textContent=p.value;}
         params[p.name]=p.value;
       }
-      warn('已回退 '+elapsed.toFixed(1)+' 秒');
+      update(game,false);warn('已回退 '+elapsed.toFixed(1)+' 秒');
     };
     by('play').onclick=()=>{stage.playing?stage.pause():stage.play();by('play').textContent=stage.playing?'暂停':'继续';};
     by('reset').onclick=()=>run(stage.vm?.current?.kind||bundle.view);
@@ -3765,9 +4119,9 @@ body.expand #views{margin-bottom:5px}
     const css='*{box-sizing:border-box}body{margin:0;background:#0d1017;color:#eef1fc;font:15px system-ui,sans-serif}main{container-type:inline-size;width:min(94%,810px);margin:3vh auto}header,label,footer{display:flex;flex-wrap:wrap;align-items:center;gap:12px}#name{font-size:18px;flex:1}header{margin-bottom:16px}i,b{color:#7ce7cc;font-style:normal}button{font:inherit;color:inherit;background:#202739;border:1px solid #3d4554;border-radius:9px;padding:8px 14px;cursor:pointer}canvas{display:block;width:100%;aspect-ratio:3/2;touch-action:none;border-radius:14px;outline:none}pre{font:16px/1.7 monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#141b29;border-radius:14px;padding:18px}#error{color:#ffa397}pre:empty,footer:empty{display:none}footer{flex-wrap:wrap;margin:18px 0}label{flex:1 1 200px;padding:12px 16px;background:#1a2030;border-radius:10px}label input{min-width:66px;flex:1;accent-color:#75e8c9;width:90px}#warn{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:#f0bd77;color:#34260f;padding:12px 20px;border-radius:10px;min-width:200px;text-align:center}#storage{color:#ffc18d}#tabs{margin:0 0 15px}.site{background:#101631}.site main{width:100%;max-width:1210px;margin:auto}.site #surface{min-height:100dvh;border:0;padding-inline:clamp(18px,8cqw,110px);border-radius:0}.site .x-paragraph{flex:0 1 auto}.site .x-card{max-width:640px}.site .x-stat{max-width:300px}.site .x-row .x-paragraph{text-align:center;min-width:72px}@media(max-height:520px) and (orientation:landscape){main{max-width:112vh;margin:0 auto}header{margin:0}}';
     return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>'+label+'</title>'+
      '<style>'+files.css+'\n'+css+'</style></head><body'+(site?' class="site"':'')+'>'+
-     '<main><header id="head"'+(site?' hidden':'')+'><i>✦</i><strong id="name">'+label+'</strong><button id="rewind" hidden>回退 3 秒</button><button id="play" hidden>暂停</button><button id="reset">重新运行</button></header><nav class="x-tabs" id="tabs" hidden></nav>'+
+     '<main><div id="stagearea"><header id="head"'+(site?' hidden':'')+'><i>✦</i><strong id="name">'+label+'</strong><button id="rewind" hidden>回退 3 秒</button><button id="play" hidden>暂停</button><button id="reset">重新运行</button></header><nav class="x-tabs" id="tabs" hidden></nav>'+
      '<article id="surface" '+(vm.visual?'class="x-surface x-'+vm.current.kind+'"':'hidden')+'>'+initial+'</article>'+
-     '<canvas id="view" tabindex="0" aria-label="画布" hidden></canvas><p id="perf" style="margin:8px 0;color:#ace7d8;font-size:13px" hidden></p><pre id="out">'+V.esc(vm.output.join('\n'))+'</pre><pre id="error"></pre><footer id="control"></footer><p id="storage" hidden>浏览器未启用本地存储，关闭后进度可能丢失。</p></main><div role="status" id="warn" hidden></div>'+
+     '<canvas id="view" tabindex="0" aria-label="画布" hidden></canvas><p id="perf" style="margin:8px 0;color:#ace7d8;font-size:13px" hidden></p><pre id="out">'+V.esc(vm.output.join('\n'))+'</pre><pre id="error"></pre><footer id="control"></footer><p id="storage" hidden>浏览器未启用本地存储，关闭后进度可能丢失。</p></div><aside aria-label="决策回放" id="timeline" hidden></aside></main><div role="status" id="warn" hidden></div>'+
      '<script>'+files.engine+'\n'+files.host+'\n'+files.views+'\n;('+play.toString()+')('+data+','+packed+');<\/script></body></html>';
   };
 });
@@ -4302,7 +4656,7 @@ body.expand #views{margin-bottom:5px}
     }catch(err){toast(err.message);}finally{e.target.value='';}
   };
   $('guide').onclick=()=>{
-    const box=dialog('星流 0.7 · 语法手册');
+    const box=dialog('星流 0.8 · 语法手册');
     handbook.forEach(([title,desc,code],i)=>{
       const entry=element('details');entry.open=!i;entry.append(element('summary',title),element('p',desc));
       if(code)entry.append(element('pre',code));box.append(entry);

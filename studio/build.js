@@ -1,7 +1,8 @@
 'use strict';
 const path=require('node:path'),fs=require('node:fs');
 const file=p=>path.resolve(__dirname,'..',p),read=p=>fs.readFileSync(file(p),'utf8');
-const samples=[...require('./scenarios'),...require('./examples')];
+const decisions=['星港突围','三轮派单'].map(n=>require('./cli').source(file('teams/'+n)));
+const samples=[...require('./scenarios'),...decisions,...require('./examples')];
 for(const title of ['星河之心','本地清单','观星社网页','极光山口','菜园账本']){
   const src=read('examples/'+title+'.xing');
   samples.push({name:title,description:'自由编辑程序，添加你希望验证的结果。',files:[{name:title+'.xing',src}],trials:[]});
@@ -13,7 +14,7 @@ const html=read('studio/index.html').replace(/\/\*@(\w+)@\*\//g,(_,key)=>{
   if(!map[key]||/<\/script/i.test(map[key]))throw Error(key+' 无法内联');
   return map[key];
 });
-const out=process.argv[2]||file('dist/Xingliu-0.7.html');
+const out=process.argv[2]||file('dist/Xingliu-0.8.html');
 fs.writeFileSync(out,html);
-console.log('星流 0.7 · 项目工作台',Buffer.byteLength(html),'bytes');
+console.log('星流 0.8 · 项目工作台',Buffer.byteLength(html),'bytes');
 if(!process.argv[2])fs.writeFileSync(file('index.html'),html);

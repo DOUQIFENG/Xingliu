@@ -317,3 +317,31 @@ test('offline comparison page runs both engines and reports six verified results
  assert.match(get('payold').textContent,/余额 5/);assert.match(get('paynew').textContent,/余额 10/);
  assert.match(get('editnew').textContent,/2 \/ 2/);
 });
+
+test('a standalone decision game switches plans with a parameter and displays the losing trajectory',()=>{
+  const merged=path.join(dir,'game8.xing'),dest=path.join(dir,'game8.html');
+  run('xing.js','join','teams/星港突围','--out',merged);run('xing.js','build',merged,dest);
+  const {get,advance,ctx}=fixture(fs.readFileSync(dest,'utf8'),true);
+  const panel=get('timeline');
+  assert.match(panel.innerHTML,/已采用 · 伏击/);assert.match(panel.innerHTML,/第 3 步淘汰/);
+  panel.onclick({target:{closest:()=>({dataset:{plan:'0'}})}});
+  assert.match(panel.innerHTML,/护盾耗尽/);
+  panel.onclick({target:{closest:()=>({dataset:{metric:'1'}})}});
+  assert.match(panel.innerHTML,/各方案的伤害变化/);
+  const stepper=get('control').children[0];stepper.children[2].click();advance(20);advance(145);
+  assert.match(panel.innerHTML,/已采用 · 追击/);
+  assert.equal(get('error').textContent,'');
+});
+test('standalone fulfillment UI can undo and redo, and the browser report escapes user-controlled text',()=>{
+  const merged=path.join(dir,'app8.xing'),dest=path.join(dir,'app8.html');
+  run('xing.js','join','teams/三轮派单','--out',merged);run('xing.js','build',merged,dest);
+  const {get}=fixture(fs.readFileSync(dest,'utf8'));
+  const panel=get('timeline'),surface=get('surface');
+  surface.controls[0].click();assert.match(panel.innerHTML,/已采用 · 客货车/);
+  assert.match(surface.innerHTML,/22/);surface.controls[1].click();assert.ok(panel.hidden);
+  surface.controls[1].click();assert.equal(panel.hidden,false);assert.match(panel.innerHTML,/已执行 3 步/);
+  const X=require('../engine'),views=require('../ui/views');
+  const v=X.run('令 a=想象未来 1步 { 方案 a{}; 始终 假, "<b>注入</b>"; 观察 "<img>"; 优先 最大 1; 采用 仅推演 }');
+  views.decision(v,panel);
+  assert.doesNotMatch(panel.innerHTML,/<b>注入|<img>/);assert.match(panel.innerHTML,/&lt;img&gt;/);
+});

@@ -25,7 +25,23 @@
       return {js:this.builtins.get(name)+'.value',mutable:false};
     }
     local(name,mutable){
-      const id=this.ident();this.locals.set(name,{js:id,mutable,depth:this.fnDepth});return id;
+      const id=this.ident(),boxed=mutable&&this.program.hasFuture;
+      this.locals.set(name,{js:boxed?id+'.value':id,slot:boxed?id:null,mutable,depth:this.fnDepth});return id;
+    }
+    future(e){
+      const point=this.at(e.t),outer=this.locals;
+      const horizon=this.expression(e.horizon),interval=e.interval?'()=>('+this.expression(e.interval)+')':'null';
+      this.locals=new Map(outer);
+      const i=this.local('第几步',false);
+      const block=b=>b?i+'=>{'+this.block(b,false,new Set(['第几步']))+'}':'null';
+      const evalAt=x=>x?i+'=>('+this.expression(x)+')':'null';
+      const plans=e.plans.map(b=>'{name:'+jsonCode(b.name)+',run:'+block(b.body)+'}');
+      const rules=e.rules.map(b=>'{t:'+this.at(b.t)+',always:'+b.always+',check:'+evalAt(b.check)+',msg:'+evalAt(b.msg)+'}');
+      const ranks=e.ranks.map(b=>'{t:'+this.at(b.t)+',max:'+b.max+',label:'+jsonCode(b.value.op==='id'?b.value.name:'')+',value:'+evalAt(b.value)+'}');
+      const extra=',common:'+block(e.common)+',watch:'+evalAt(e.watch);
+      this.locals=outer;
+      return 'H.simulate(V,'+point+',{horizon:()=>('+horizon+'),byCount:'+e.byCount+',interval:'+interval+
+        ',mode:'+jsonCode(e.mode)+',plans:['+plans.join(',')+'],rules:['+rules.join(',')+'],ranks:['+ranks.join(',')+']'+extra+'})';
     }
     expression(e){
       const t=['str','get','call','unary','bin'].includes(e.op)?this.at(e.t):null,v=x=>this.expression(x);
@@ -48,6 +64,7 @@
           return 'H.string(V,['+e.parts.map(x=>typeof x==='string'?jsonCode(x):'H.show('+v(x)+','+t+')').join(',')+'],'+t+')';
         case 'get':return 'H.get(V,'+v(e.x)+','+v(e.key)+','+t+')';
         case 'record':return 'H.record(['+e.items.map(([k,a])=>'['+jsonCode(k)+','+v(a)+']').join(',')+'])';
+        case 'future':return this.future(e);
         case 'fn':return this.fn(e);
         case 'call':return 'V.call('+v(e.fn)+',['+e.args.map(v).join(',')+'],'+t+')';
         case 'unary':
@@ -97,7 +114,8 @@
               s+=slot.id+'=H.bind(V,'+jsonCode(b.name)+','+x+','+(!!b.mutable)+','+t+');';
             }else{
               const id=this.local(b.name,!!b.mutable);
-              s+=(b.mutable?'let ':'const ')+id+'='+value+';';
+              if(b.mutable&&this.program.hasFuture)s+='const '+id+'={value:'+value+'};';
+              else s+=(b.mutable?'let ':'const ')+id+'='+value+';';
             }
             break;
           }
@@ -107,7 +125,10 @@
             if((this.program.frame||this.program.surfaces.length)&&!r.id&&r.depth!==this.fnDepth)
               this.skip('局部变量可能被闭包跨帧修改');
             const rhs=this.expression(b.val),dst=r.id?r.id+'.value':r.js;
-            if(b.sign==='=')s+=dst+'='+rhs+';';
+            if(this.program.hasFuture){
+              const temp=this.ident();s+='const '+temp+'='+rhs+';';
+              s+='V.assign('+(r.id||r.slot)+','+(b.sign==='='?temp:this.binary(b.sign[0],r.js,temp,t))+','+t+');';
+            }else if(b.sign==='=')s+=dst+'='+rhs+';';
             else{
               const temp=this.ident();s+='const '+temp+'='+rhs+';';
               s+=dst+'='+this.binary(b.sign[0],r.js,temp,t)+';';
@@ -169,7 +190,7 @@
   }
   const isNumPair=(a,b)=>typeof a==='number'&&typeof b==='number';
   const fastHelpers={
-    objective:objectiveFunction,
+    simulate,objective:objectiveFunction,
     bin:binary,truth,pos:(line,col)=>({line,col}),q:(n,d,u)=>new Q(n,d,u),
     fn:(name,params,compiled)=>new Fn(name,{params,compiled}),
     bind(vm,name,value,mut,t){vm.main.define(name,value,t,mut);return vm.main.vars.get(name);},

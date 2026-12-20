@@ -48,7 +48,7 @@
         if(b.op!=='bind'&&b.op!=='param')continue;
         if(globals.has(b.name))note(b.t,'「'+b.name+'」重复声明，第一次在 '+at(globals.get(b.name).t).file+'。');
         globals.set(b.name,b);
-        const kind=b.goal?'目标':b.memory?'记忆':b.op==='param'?'参数':b.val.op==='fn'?(b.val.action?'动作':'函数'):'变量';
+        const kind=b.val?.body?.op==='future'?'决策':b.goal?'目标':b.memory?'记忆':b.op==='param'?'参数':b.val.op==='fn'?(b.val.action?'动作':'函数'):'变量';
         declared.set(b,make(b.name,kind,b));
         if(!b.mutable&&b.op==='bind'&&b.val.op==='literal')constants.set(b.name,b.val.v);
         if(synthesis.isHole(b))pending.push(b.name);
@@ -96,6 +96,15 @@
             break;
           }
           case 'unary':expr(e.x,env);break;
+          case 'future':{
+            expr(e.horizon,env);expr(e.interval,env);
+            const step=new Set([...env,'第几步']);
+            for(const plan of e.plans)body(plan.body,new Set(step),new Set(['第几步']));
+            if(e.common)body(e.common,new Set(step),new Set(['第几步']));
+            for(const r of e.rules){expr(r.check,step);expr(r.msg,step);}
+            for(const r of e.ranks)expr(r.value,step);
+            expr(e.watch,step);break;
+          }
           case 'preview':case 'can':expr(e.task,env);expr(e.query,env);break;
         }
       }
@@ -438,6 +447,7 @@
             const persistent=[...v.main.vars].filter(([,slot])=>slot.mutable&&!(slot.value instanceof Fn))
               .map(([n,slot])=>[n,encode(slot.value,{}, {n:0})]);
             changes.push(['vars',persistent]);
+            if(v.lastFuture)changes.push(['decision',encode(v.lastFuture,{},{n:0}),v.seed]);
             traces.push(key(changes));outcomes.push({name:s.name||s.view||'启动',state:v.snapshot(),output:v.output,values,rev:v.rev,shapes:v.shapes});
           }
         }catch(e){throw Error('「'+(s.name||s.view||'启动')+'」'+e.message);}

@@ -1,11 +1,11 @@
-/* 星流 Xingliu 0.7.0 | independent lexer, parser and interpreter | no dependencies */
+/* 星流 Xingliu 0.8.0 | independent lexer, parser and interpreter | no dependencies */
 (function (root, factory) {
   'use strict';
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Xingliu = factory();
 })(globalThis, function () {
   'use strict';
-  const VERSION = '0.7.0';
+  const VERSION = '0.8.0';
   const own = (obj,k) => Object.prototype.hasOwnProperty.call(obj,k);
   const MAX_LIST = 12000, MAX_TEXT = 64000, MAX_SOURCE = 100000;
   class XingError extends Error {
@@ -162,6 +162,13 @@
       const t=this.t,k=t.k;
       if(k==='id'&&['目标','goal'].includes(t.v)&&this.a[this.i+1]?.k==='id'){
         if(!top)syntax(t,'目标只能放在顶层。');
+        let j=this.i+2;
+        if(this.a[j]?.k==='('){
+          j++;while(['id',',','nl'].includes(this.a[j]?.k))j++;
+          if(this.a[j]?.k===')')j++;
+        }
+        while(this.a[j]?.k==='nl')j++;
+        if(this.a[j]?.k==='{')return futureTarget(this,t);
         return readGoal(this,t);
       }
       if(k==='id'&&['帧率目标','targetFPS'].includes(t.v)&&this.a[this.i+1]?.k==='num'){
@@ -288,6 +295,7 @@
     }
     atom() {
       const t=this.t, k=t.k;
+      if(k==='id'&&t.v==='想象未来'&&['num','id','('].includes(this.a[this.i+1]?.k))return readFuture(this,t);
       if(this.eat('preview')||this.eat('can')){
         this.need('(');const task=this.expr();let query;
         if(k==='preview'&&this.eat(',')){this.nl();query=this.expr();}
@@ -358,7 +366,7 @@
       const seen=new Set();
       for(const s of surfaces){if(seen.has(s.kind))syntax(s.t,'同一个入口只能定义一次。');seen.add(s.kind);}
       if(settings.length&&!frames.length&&!surfaces.some(s=>s.kind==='game'))syntax(settings[0].t,'帧率目标需要游戏或每帧入口。');
-      return {fps:settings[0]?.fps,goals:body.filter(b=>b.goal).map(b=>b.goal),pending:body.find(s=>s.op==='bind'&&s.val.op==='fn'&&!s.val.block&&s.val.body.op==='id'&&s.val.body.name==='待补')?.name,laws:body.filter(s=>s.op==='law'),cases:body.filter(s=>s.op==='example'),body:body.filter(s=>!['frame','surface','rule','example','law'].includes(s.op)),rules:body.filter(s=>s.op==='rule'),surfaces,frame:frames[0]||null};
+      return {hasFuture:src.includes('想象未来'),fps:settings[0]?.fps,goals:body.filter(b=>b.goal).map(b=>b.goal),pending:body.find(s=>s.op==='bind'&&s.val.op==='fn'&&!s.val.block&&s.val.body.op==='id'&&s.val.body.name==='待补')?.name,laws:body.filter(s=>s.op==='law'),cases:body.filter(s=>s.op==='example'),body:body.filter(s=>!['frame','surface','rule','example','law'].includes(s.op)),rules:body.filter(s=>s.op==='rule'),surfaces,frame:frames[0]||null};
     } catch(e){throw safeError(e);}
   }
 
@@ -535,6 +543,7 @@
       this.program=program;this.opts=opts;
       this.base=new Env();this.main=new Env(this.base);
       this.draw=opts.draw||null;this.width=720;this.height=480;
+      this.lastFuture=null;this.imagining=false;
       this.memory=new Map();this.undoStack=[];this.redoStack=[];this.tx=null;this.checking=false;
       this.ui=null;this.views=program.surfaces.map(s=>({kind:s.kind,name:s.name}));this.current=null;this.nodes=null;this.events=[];
       this.viewMode=false;this.rev=0;this.parameters=[];this.output=[];this.trace=[];this.frameCount=0;
@@ -564,6 +573,11 @@
         try{for(const c of this.constants)encode(c,{},tally);}
         catch(e){this.historyError=e.message;this.track=0;this.rewindable=false;}
       }
+    }
+    decision(){
+      const copy=x=>x instanceof Q?display(x):x instanceof Record?Object.fromEntries(Array.from(x.fields,([k,v])=>[k,copy(v)])):
+        Array.isArray(x)?x.map(copy):x;
+      return copy(this.lastFuture);
     }
     snapshot(t=this.active){
       const obj=Object.create(null),count={n:0};
@@ -595,6 +609,7 @@
       if(this.tx)fail(t,'不能在一个事务中开启另一个独立事务。');
       const writes=new Map();this.tx=writes;
       const n=this.output.length,len=this.outSize,trace=this.trace.length;
+      const seed=this.seed,future=this.lastFuture;
       let commit=false;
       try{
         const answer=job();
@@ -604,7 +619,7 @@
         if(changes.length){
           this.snapshot(t);
           if(!sandbox){
-            this.undoStack.push({name,changes});
+            this.undoStack.push({name,changes,seed,seedAfter:this.seed,future,futureAfter:this.lastFuture});
             if(this.undoStack.length>80)this.undoStack.shift();
             this.redoStack.length=0;this.rev++;
           }
@@ -613,7 +628,7 @@
       }finally{
         if(!commit){
           for(const [s,old] of writes)s.value=old;
-          this.output.length=n;this.outSize=len;this.trace.length=trace;
+          this.output.length=n;this.outSize=len;this.trace.length=trace;this.seed=seed;this.lastFuture=future;
         }
         this.tx=null;
       }
@@ -624,6 +639,8 @@
       const change=from.at(-1);if(!change)return false;
       for(const c of change.changes)c.slot.value=redo?c.next:c.prev;
       try{this.validate();}catch(e){for(const c of change.changes)c.slot.value=redo?c.prev:c.next;throw e;}
+      if(change.seed!==change.seedAfter)this.seed=redo?change.seedAfter:change.seed;
+      this.lastFuture=redo?change.futureAfter:change.future;
       from.pop();to.push(change);this.rev++;return true;
     }
     select(kind){
@@ -694,7 +711,7 @@
       const values=this.dynamic.map(([,s])=>s.value);
       const tally={n:0};
       for(const value of values)encode(value,{},tally);
-      return {program:this.program,constants:this.constants,time:this.totalTime,frame:this.frameCount,seed:this.seed,values,
+      return {future:this.lastFuture,program:this.program,constants:this.constants,time:this.totalTime,frame:this.frameCount,seed:this.seed,values,
         params:Object.fromEntries(this.parameters.map(p=>[p.name,p.value]))};
     }
     restore(s){
@@ -704,7 +721,7 @@
         this.constants=s.constants;this.stable.forEach(([,slot],i)=>slot.value=s.constants[i]);
       }
       this.dynamic.forEach(([,slot],i)=>slot.value=s.values[i]);
-      this.totalTime=s.time;this.frameCount=s.frame;this.seed=s.seed;
+      this.totalTime=s.time;this.frameCount=s.frame;this.seed=s.seed;this.lastFuture=s.future||null;
       this.input(0,{});this.history.length=0;
       return this;
     }
@@ -731,6 +748,7 @@
     cost(n,t){this.budget-=n;if(this.budget<0)guard(t,'这次执行超过了运算上限。');}
     text(str,t){this.bytes-=str.length;if(this.bytes<0)guard(t,'这次生成的文字太多了。');return textLimit(str,t);}
     log(str,t){
+      if(this.checking)fail(t,'只读条件中不能输出。');
       if(this.output.length>=500||(this.outSize+=str.length)>MAX_TEXT)guard(t,'控制台输出太多了。');
       this.output.push(str);
     }
@@ -853,6 +871,7 @@
       const t=s.t;this.active=t;this.cost(1,t);
       switch(s.op){
         case 'literal':return s.v;
+        case 'future':return interpretFuture(this,s,e);
         case 'preview':case 'can':{
           if(this.tx||this.checking)fail(t,'预演和可行不能嵌套在动作、约束或另一次预演里。');
           try{
@@ -963,6 +982,7 @@
       for(const name of names.split(' '))vm.base.define(name,new Fn(name,{min,max,native:func}),{});
     };
     for(const name of ['圆周率','PI','π'])vm.base.define(name,Math.PI,{});
+    def('最近决策 lastDecision',0,()=>vm.lastFuture);
     def('按键 keyDown',1,([s],t)=>{
       const key=string(s,t);
       const names=new Map([['左','ArrowLeft'],['右','ArrowRight'],['上','ArrowUp'],['下','ArrowDown'],['空格','Space']]);
@@ -1070,7 +1090,7 @@
     }
     def('距离 dist',4,([x,y,a,b],t)=>finite(Math.hypot(number(x,t)-number(a,t),number(y,t)-number(b,t)),t));
     def('限制 clamp',3,([x,lo,hi],t)=>{if(number(lo,t)>number(hi,t))fail(t,'下限不能大于上限。');return Math.max(lo,Math.min(hi,number(x,t)));});
-    def('随机 random',0,([a=0,b=1],t)=>{if(vm.tx||vm.checking)fail(t,'动作和约束中不能随机取值。','先用独立语句生成随机数，再把变量传给动作。');return finite(number(a,t)+vm.random()*(number(b,t)-a),t);},2);
+    def('随机 random',0,([a=0,b=1],t)=>{if((vm.tx&&!vm.imagining)||vm.checking)fail(t,'动作和约束中不能随机取值。','先用独立语句生成随机数，再把变量传给动作。');return finite(number(a,t)+vm.random()*(number(b,t)-a),t);},2);
     def('采样 noise',1,([seed],t)=>{const n=Math.sin(number(seed,t)*12.9898)*43758.5453;return finite(n-Math.floor(n),t);});
     def('色彩 hsl',3,([h,s,l,a=1],t)=>{
       [h,s,l,a].forEach(x=>number(x,t));
@@ -1106,6 +1126,186 @@
       },req.length+opt.length);
     }
   }
+  /* --- FUTURE --- */
+  // Native time branches. The parser keeps all new words contextual.
+  function readFuture(a,t,wrapper=false) {
+    a.i++;
+    const horizon=a.expr();
+    const byCount=a.t.k==='id'&&a.t.v==='步';
+    if(byCount)a.i++;
+    const interval=a.eat('step')?a.expr():null;
+    const plans=[],rules=[],ranks=[];
+    let common=null,watch=null,mode=null;
+    const word=()=>a.t.k==='id'?a.t.v:'';
+    function clause(){
+      const start=a.t,k=word();a.i++;
+      if(k==='方案'){
+        const name=a.name();
+        if(plans.some(b=>b.name===name))syntax(start,'重复的方案「'+name+'」。');
+        let body;
+        if(a.t.k==='{')body=a.suite();
+        else {
+          const val=a.eat('=>')?a.expr():ast('call',start,{fn:ast('id',start,{name}),args:[]});
+          body=[ast('do',start,{val})];
+        }
+        plans.push({name,body,t:start});
+      }else if(k==='每步'){
+        if(common)syntax(start,'每步代码块只能写一次。');
+        common=a.suite();
+      }else if(k==='始终'||k==='保证'){
+        const check=a.expr(),msg=a.eat(',')?a.expr():null;
+        rules.push({t:start,always:k==='始终',check,msg});
+      }else if(k==='观察'){
+        if(watch)syntax(start,'观察只写一次。多个值可以写成记录。');
+        watch=a.expr();
+      }else if(k==='优先'){
+        const sign=a.t;
+        if(sign.k!=='id'||!/^最[大小]/u.test(sign.v))syntax(sign,'请写「优先 最大 伤害」或「优先 最小 成本」。');
+        a.i++;
+        const value=sign.v.length>2?ast('id',sign,{name:sign.v.slice(2)}):a.expr();
+        ranks.push({t:start,max:sign.v.startsWith('最大'),value});
+      }else if(k==='采用'){
+        if(mode)syntax(start,'请只指定一次采用方式。');
+        mode=a.name();
+        if(!['仅推演','首步','最优未来'].includes(mode))syntax(start,'采用方式可选 仅推演、首步、最优未来。');
+      }else syntax(start,'想象未来中需要方案、每步、始终、保证、观察、优先或采用。');
+      if(!['nl',';','}'].includes(a.t.k))syntax(a.t,'请把每条推演指令写在单独一行。');
+      a.sep();
+    }
+    const loop=a.loop,func=a.func;
+    a.loop=a.func=0;
+    a.nl();a.need('{','想象未来后需要 { 方案 … }。');a.sep();
+    while(a.t.k!=='}'&&a.t.k!=='eof')clause();
+    a.need('}');
+    if(wrapper){
+      a.sep();
+      while(a.t.k!=='}'&&a.t.k!=='eof')clause();
+      a.need('}');
+    }
+    a.loop=loop;a.func=func;
+    if(plans.length<1||plans.length>16)syntax(t,'想象未来需要 1 到 16 个方案。');
+    if(!ranks.length||ranks.length>8)syntax(t,'请写 1 到 8 条优先条件。');
+    if(!mode)syntax(t,'请明确写出「采用 仅推演」「采用 首步」或「采用 最优未来」。');
+    return ast('future',t,{horizon,byCount,interval,plans,common,rules,ranks,watch,mode});
+  }
+  function futureTarget(a,t){
+    a.i++;
+    const name=a.name(),params=a.eat('(')?a.sequence(')',()=>a.name()):[];
+    if(new Set(params).size!==params.length)syntax(t,'目标参数名称重复。');
+    a.nl();a.need('{');a.sep();
+    const start=a.t;
+    if(start.k!=='id'||start.v!=='想象未来')syntax(start,'决策目标内应写一个想象未来。');
+    const body=readFuture(a,start,true);
+    return ast('bind',t,{name,mutable:false,val:ast('fn',t,{name,params,block:false,body})});
+  }
+  function interpretFuture(vm,s,e){
+    const scope=i=>{const a=new Env(e);a.define('第几步',i,s.t);return a;};
+    const evalAt=x=>x?i=>vm.val(x,scope(i)):null,run=b=>b?i=>vm.exec(b,scope(i)):null;
+    return simulate(vm,s.t,{
+      horizon:()=>vm.val(s.horizon,e),byCount:s.byCount,interval:s.interval?()=>vm.val(s.interval,e):null,
+      mode:s.mode,plans:s.plans.map(b=>({name:b.name,run:run(b.body)})),common:run(s.common),
+      watch:evalAt(s.watch),rules:s.rules.map(b=>({t:b.t,always:b.always,check:evalAt(b.check),msg:evalAt(b.msg)})),
+      ranks:s.ranks.map(b=>({t:b.t,max:b.max,label:b.value.op==='id'?b.value.name:'',value:evalAt(b.value)}))
+    });
+  }
+  const futureRecord=obj=>new Record(new Map(Object.entries(obj)));
+  function simulate(vm,t,f){
+    if(vm.imagining||vm.checking)fail(t,'想象未来不能嵌套或放在约束检查里。');
+    if(vm.viewMode&&!vm.tx&&f.mode!=='仅推演')fail(t,'刷新界面时只能采用 仅推演，请把实际决策放进按钮动作。');
+    const read=fn=>{const prev=vm.checking;vm.checking=true;try{return fn();}finally{vm.checking=prev;}};
+    const seconds=q=>{
+      if(!(q instanceof Q)||!sameDim(q,quantity(1,'秒',t))||q.n<=0)fail(t,'请给出正的时间，例如 3秒 步长 500毫秒，或用 3步。');
+      return q.n;
+    };
+    const horizon=read(f.horizon),dt=f.interval?seconds(read(f.interval)):1;
+    const ratio=f.byCount?integer(horizon,t):seconds(horizon)/dt,n=Math.round(ratio);
+    if(!Number.isFinite(ratio)||Math.abs(ratio-n)>1e-9||n<1||n>256||n*f.plans.length>1024)
+      fail(t,'推演时长须为步长的整数倍，每个方案 1 至 256 步，合计最多 1024 步。');
+    finite(vm.totalTime+n*dt,t);
+    const seed=vm.seed,outer=vm.tx,active=vm.active,checking=vm.checking;
+    const clock=['时间','time','间隔','dt'].map(k=>vm.base.vars.get(k));
+    const saved=clock.map(x=>x.value);
+    const out=vm.output.length,size=vm.outSize,tr=vm.trace.length;
+    const restore=()=>{
+      for(const [slot,prev] of vm.tx)slot.value=prev;
+      vm.tx=outer;vm.seed=seed;vm.active=active;vm.checking=checking;
+      vm.output.length=out;vm.outSize=size;vm.trace.length=tr;
+      clock.forEach((x,i)=>x.value=saved[i]);vm.imagining=false;
+    };
+    const report=[],tally={n:0};
+    let best=null;
+    const take=()=>{
+      const writes=[];
+      for(const [slot,old] of vm.tx)if(!Object.is(old,slot.value))writes.push([slot,slot.value]);
+      vm.cost(writes.length+1,t);
+      return {writes,seed:vm.seed,out:vm.output.slice(out),size:vm.outSize,trace:vm.trace.slice(tr)};
+    };
+    function better(scores){
+      if(!best)return true;
+      for(let i=0;i<scores.length;i++){
+        const a=scores[i],b=best.scores[i];
+        match(a,b,f.ranks[i].t);
+        if(!equals(a,b))return f.ranks[i].max?mag(a)>mag(b):mag(a)<mag(b);
+      }
+      return false;
+    }
+    for(const plan of f.plans){
+      vm.tx=new Map();vm.imagining=true;
+      const trail=[];
+      let first=null,violation=null,scores=[],i=0;
+      try{
+        for(i=1;i<=n;i++){
+          vm.cost(5,t);
+          clock[0].value=clock[1].value=vm.totalTime+i*dt;
+          clock[2].value=clock[3].value=dt;
+          plan.run(i);if(f.common)f.common(i);
+          const observation=f.watch?read(()=>f.watch(i)):null;
+          if(f.watch){
+            const before=tally.n;
+            encode(observation,t,tally);vm.cost(tally.n-before,t);
+            trail.push(futureRecord({步:i,秒:i*dt,观测:observation}));
+          }
+          try{vm.validate();}catch(e){
+            if(!(e instanceof XingError)||e.kind!=='违反约束')throw e;
+            violation={step:i,line:e.line,msg:e.message};
+          }
+          for(const r of f.rules){
+            if(violation||(!r.always&&i!==n))continue;
+            if(!truth(read(()=>r.check(i)),r.t)){
+              violation={step:i,line:r.t.line,msg:r.msg?string(read(()=>r.msg(i)),r.t):r.always?'未满足过程条件':'未满足终点条件'};
+            }
+          }
+          if(violation)break;
+          if(i===1&&f.mode==='首步')first=take();
+        }
+        if(!violation){
+          scores=f.ranks.map(r=>{
+            const value=read(()=>r.value(n));if(!numeric(value))expected(value,r.t,'数值评分');
+            return value;
+          });
+          if(better(scores))best={name:plan.name,scores,delta:f.mode==='仅推演'?null:first||take()};
+        }
+        report.push(futureRecord({名称:plan.name,通过:!violation,评分:scores,轨迹:trail,
+          淘汰步:violation?.step??0,行:violation?.line??0,原因:violation?.msg??''}));
+      }catch(e){
+        if(e instanceof XingError)e.calls.push({name:'方案 '+plan.name+' · 第 '+Math.min(i,n)+' 步',line:t.line});
+        throw e;
+      }finally{restore();}
+    }
+    const result=futureRecord({按步:f.byCount,优先级:f.ranks.map((r,j)=>(r.max?'最大':'最小')+' '+(r.label||'指标 '+(j+1))),成功:!!best,方案:best?.name??'',方式:f.mode,评分:best?.scores??[],步数:n,
+      每步秒数:dt,已执行步数:best?.delta?(f.mode==='首步'?1:n):0,分支:report});
+    if(best?.delta){
+      const delta=best.delta;
+      const apply=()=>{
+        for(const [slot,value] of delta.writes)vm.assign(slot,value,t);
+        vm.lastFuture=result;vm.seed=delta.seed;vm.outSize=delta.size;
+        vm.output.push(...delta.out);vm.trace.push(...delta.trace);
+      };
+      if(outer)apply();else vm.transaction(apply,false,t,'决策 '+best.name);
+    }else vm.lastFuture=result;
+    return result;
+  }
+  /* --- END FUTURE --- */
   /* --- OBJECTIVE --- */
   // A finite integer relation plus an optimization direction, compiled to a
   // callable total function on the declared domain (and nowhere else).
@@ -1753,7 +1953,23 @@
       return {js:this.builtins.get(name)+'.value',mutable:false};
     }
     local(name,mutable){
-      const id=this.ident();this.locals.set(name,{js:id,mutable,depth:this.fnDepth});return id;
+      const id=this.ident(),boxed=mutable&&this.program.hasFuture;
+      this.locals.set(name,{js:boxed?id+'.value':id,slot:boxed?id:null,mutable,depth:this.fnDepth});return id;
+    }
+    future(e){
+      const point=this.at(e.t),outer=this.locals;
+      const horizon=this.expression(e.horizon),interval=e.interval?'()=>('+this.expression(e.interval)+')':'null';
+      this.locals=new Map(outer);
+      const i=this.local('第几步',false);
+      const block=b=>b?i+'=>{'+this.block(b,false,new Set(['第几步']))+'}':'null';
+      const evalAt=x=>x?i+'=>('+this.expression(x)+')':'null';
+      const plans=e.plans.map(b=>'{name:'+jsonCode(b.name)+',run:'+block(b.body)+'}');
+      const rules=e.rules.map(b=>'{t:'+this.at(b.t)+',always:'+b.always+',check:'+evalAt(b.check)+',msg:'+evalAt(b.msg)+'}');
+      const ranks=e.ranks.map(b=>'{t:'+this.at(b.t)+',max:'+b.max+',label:'+jsonCode(b.value.op==='id'?b.value.name:'')+',value:'+evalAt(b.value)+'}');
+      const extra=',common:'+block(e.common)+',watch:'+evalAt(e.watch);
+      this.locals=outer;
+      return 'H.simulate(V,'+point+',{horizon:()=>('+horizon+'),byCount:'+e.byCount+',interval:'+interval+
+        ',mode:'+jsonCode(e.mode)+',plans:['+plans.join(',')+'],rules:['+rules.join(',')+'],ranks:['+ranks.join(',')+']'+extra+'})';
     }
     expression(e){
       const t=['str','get','call','unary','bin'].includes(e.op)?this.at(e.t):null,v=x=>this.expression(x);
@@ -1776,6 +1992,7 @@
           return 'H.string(V,['+e.parts.map(x=>typeof x==='string'?jsonCode(x):'H.show('+v(x)+','+t+')').join(',')+'],'+t+')';
         case 'get':return 'H.get(V,'+v(e.x)+','+v(e.key)+','+t+')';
         case 'record':return 'H.record(['+e.items.map(([k,a])=>'['+jsonCode(k)+','+v(a)+']').join(',')+'])';
+        case 'future':return this.future(e);
         case 'fn':return this.fn(e);
         case 'call':return 'V.call('+v(e.fn)+',['+e.args.map(v).join(',')+'],'+t+')';
         case 'unary':
@@ -1825,7 +2042,8 @@
               s+=slot.id+'=H.bind(V,'+jsonCode(b.name)+','+x+','+(!!b.mutable)+','+t+');';
             }else{
               const id=this.local(b.name,!!b.mutable);
-              s+=(b.mutable?'let ':'const ')+id+'='+value+';';
+              if(b.mutable&&this.program.hasFuture)s+='const '+id+'={value:'+value+'};';
+              else s+=(b.mutable?'let ':'const ')+id+'='+value+';';
             }
             break;
           }
@@ -1835,7 +2053,10 @@
             if((this.program.frame||this.program.surfaces.length)&&!r.id&&r.depth!==this.fnDepth)
               this.skip('局部变量可能被闭包跨帧修改');
             const rhs=this.expression(b.val),dst=r.id?r.id+'.value':r.js;
-            if(b.sign==='=')s+=dst+'='+rhs+';';
+            if(this.program.hasFuture){
+              const temp=this.ident();s+='const '+temp+'='+rhs+';';
+              s+='V.assign('+(r.id||r.slot)+','+(b.sign==='='?temp:this.binary(b.sign[0],r.js,temp,t))+','+t+');';
+            }else if(b.sign==='=')s+=dst+'='+rhs+';';
             else{
               const temp=this.ident();s+='const '+temp+'='+rhs+';';
               s+=dst+'='+this.binary(b.sign[0],r.js,temp,t)+';';
@@ -1897,7 +2118,7 @@
   }
   const isNumPair=(a,b)=>typeof a==='number'&&typeof b==='number';
   const fastHelpers={
-    objective:objectiveFunction,
+    simulate,objective:objectiveFunction,
     bin:binary,truth,pos:(line,col)=>({line,col}),q:(n,d,u)=>new Q(n,d,u),
     fn:(name,params,compiled)=>new Fn(name,{params,compiled}),
     bind(vm,name,value,mut,t){vm.main.define(name,value,t,mut);return vm.main.vars.get(name);},
@@ -2262,7 +2483,7 @@
         if(b.op!=='bind'&&b.op!=='param')continue;
         if(globals.has(b.name))note(b.t,'「'+b.name+'」重复声明，第一次在 '+at(globals.get(b.name).t).file+'。');
         globals.set(b.name,b);
-        const kind=b.goal?'目标':b.memory?'记忆':b.op==='param'?'参数':b.val.op==='fn'?(b.val.action?'动作':'函数'):'变量';
+        const kind=b.val?.body?.op==='future'?'决策':b.goal?'目标':b.memory?'记忆':b.op==='param'?'参数':b.val.op==='fn'?(b.val.action?'动作':'函数'):'变量';
         declared.set(b,make(b.name,kind,b));
         if(!b.mutable&&b.op==='bind'&&b.val.op==='literal')constants.set(b.name,b.val.v);
         if(synthesis.isHole(b))pending.push(b.name);
@@ -2310,6 +2531,15 @@
             break;
           }
           case 'unary':expr(e.x,env);break;
+          case 'future':{
+            expr(e.horizon,env);expr(e.interval,env);
+            const step=new Set([...env,'第几步']);
+            for(const plan of e.plans)body(plan.body,new Set(step),new Set(['第几步']));
+            if(e.common)body(e.common,new Set(step),new Set(['第几步']));
+            for(const r of e.rules){expr(r.check,step);expr(r.msg,step);}
+            for(const r of e.ranks)expr(r.value,step);
+            expr(e.watch,step);break;
+          }
           case 'preview':case 'can':expr(e.task,env);expr(e.query,env);break;
         }
       }
@@ -2858,6 +3088,7 @@
             const persistent=[...v.main.vars].filter(([,slot])=>slot.mutable&&!(slot.value instanceof Fn))
               .map(([n,slot])=>[n,encode(slot.value,{}, {n:0})]);
             changes.push(['vars',persistent]);
+            if(v.lastFuture)changes.push(['decision',encode(v.lastFuture,{},{n:0}),v.seed]);
             traces.push(key(changes));outcomes.push({name:s.name||s.view||'启动',state:v.snapshot(),output:v.output,values,rev:v.rev,shapes:v.shapes});
           }
         }catch(e){throw Error('「'+(s.name||s.view||'启动')+'」'+e.message);}

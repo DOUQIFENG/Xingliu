@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path');
 const p=path.join(__dirname,'..','engine.js');
 let text=fs.readFileSync(p,'utf8');
-for(const name of ['OBJECTIVE','CONTRACTS','ICA','EMITTER','POLICY','CONTROLLER','COGNITION','STUDIO']){
+for(const name of ['FUTURE','OBJECTIVE','CONTRACTS','ICA','EMITTER','POLICY','CONTROLLER','COGNITION','STUDIO']){
   const a='  /* --- '+name+' --- */',b='  /* --- END '+name+' --- */';
   const i=text.indexOf(a),j=text.indexOf(b);
   if(i<0||j<=i)throw Error('缺少源码标记 '+name);

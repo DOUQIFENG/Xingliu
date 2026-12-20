@@ -2,7 +2,7 @@
 from pathlib import Path
 import os, shutil, tempfile
 from playwright.sync_api import sync_playwright
-url=(Path(__file__).resolve().parents[1]/'dist'/'Xingliu-0.7.html').as_uri()
+url=(Path(__file__).resolve().parents[1]/'dist'/'Xingliu-0.8.html').as_uri()
 def check(driver, d):
     b=driver.chromium.launch(executable_path=os.environ.get('BROWSER') or shutil.which('chromium'),headless=True)
     page=b.new_page(viewport={'width':1350,'height':860},accept_downloads=True)

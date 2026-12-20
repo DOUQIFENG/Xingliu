@@ -1,0 +1,35 @@
+{
+  "runtime": {
+    "node": "v24.24.0",
+    "python": "Python 3.12.16",
+    "architecture": "x64"
+  },
+  "game": {
+    "1": "躲避",
+    "2": "躲避",
+    "3": "躲避",
+    "4": "伏击",
+    "5": "伏击",
+    "6": "伏击",
+    "7": "追击",
+    "8": "追击",
+    "9": "追击",
+    "10": "追击",
+    "11": "追击",
+    "12": "追击"
+  },
+  "microseconds": {
+    "python_reference": 1.692,
+    "python_calls_persistent_node": 224.727,
+    "python_batch24_per_actor": 175.755
+  },
+  "fulfillment": {
+    "cases": 558,
+    "rejected": 171
+  },
+  "node_microseconds": {
+    "compile_without_cache": 399.604,
+    "compile_identical_source": 0.419,
+    "warm_decision": 37.198
+  }
+}

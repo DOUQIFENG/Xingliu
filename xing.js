@@ -78,6 +78,7 @@ function main(argv){
       fs.writeFileSync(dest,result,{flag:'wx'});
       console.log('已生成 '+dest);return;
     }
+    if(trace&&vm.lastFuture)console.error(JSON.stringify(vm.decision(),null,2));
     if(trace)console.error('执行方式 '+(vm.backend==='js'?'编译为 JavaScript':'解释执行 · '+program.reason));
     for(const s of vm.output)console.log(s);
     if(trace)for(const p of vm.trace)console.error('第 '+p.line+' 行 · '+p.name+'  '+p.before+' → '+p.after);

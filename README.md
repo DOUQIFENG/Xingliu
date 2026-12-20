@@ -1,6 +1,58 @@
-# 星流 0.7
+# 星流 0.8
 
-**[在线工作台](https://douqifeng.github.io/Xingliu/)** · [离线版](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/main/dist/Xingliu-0.7.html) · [Python 与 JavaScript 示例](interop)
+**[手机上试一次决策](https://douqifeng.github.io/Xingliu/?demo=future)** · [打开派单软件](https://douqifeng.github.io/Xingliu/?demo=orders) · [工作台](https://douqifeng.github.io/Xingliu/) · [离线 HTML](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/main/dist/Xingliu-0.8.html)
+
+## 如果能预判三秒，这一步该怎么走？
+
+打开星港突围，初始生命是 6。点「追击」能看到第三秒护盾归零。按生命旁的 **＋** 调到 7，追击就能撑满三秒，此时它的 15 点累计伤害最高。点一下战场，再从真实状态重新推演。选「查看源码」可以修改自己的策略。以下代码可单独运行。
+
+~~~text
+变量 生命 = 6
+变量 伤害 = 0
+令 决策 = 想象未来 3秒 {
+  方案 追击 { 生命 -= 2; 伤害 += 5 }
+  方案 伏击 { 生命 -= 1; 伤害 += 3 }
+  方案 躲避 { 生命 += 2; 伤害 += 1 }
+  始终 生命 > 0, "护盾耗尽"
+  优先 最大 伤害
+  观察 {生命: 生命, 伤害: 伤害}
+  采用 首步
+}
+输出(决策.方案, 生命, 伤害)
+~~~
+
+输出「伏击 5 3」。星流分别运行三个未来，用同一初始状态和随机种子验证它们，记录首个违反条件的步骤。第三秒的伤害用于排序，现实只执行获胜方案的第一步。想保留全部三步可改用「采用 最优未来」。想看结果、保持业务状态不变，可用「采用 仅推演」。[完整语法与边界](language.md#08--时间分支)
+
+[星港突围](teams/星港突围) 由星流代码绘制并按回合运行。拖动或点击参数会重新开局。战斗决策与绘图分别存放，方便直接把规则用在原有项目中。
+
+[三轮派单](teams/三轮派单) 在软件与网页之间共享状态。点「自动派单」发 8 件，客货车两趟共 10 元，库存从 30 变成 22。一键撤销，所有持久字段一起恢复。把件数调到 18，连续派两单，第二单没有可行线路，库存和运费保持原值。工作台预览使用临时存档，关闭预览后请勿依赖它保存进度。
+
+## 已有 Python 项目可以只用决策部分
+
+下载完整仓库，在根目录运行下面的 Python 代码。需要 Node.js 18 以上和 Python 3.9 以上。无需安装第三方包。
+
+~~~python
+from bridge.xingliu import Xingliu
+
+with Xingliu("teams/星港突围/战术.xing") as brain:
+    print(brain.decide(初始生命=6)["方案"])  # 伏击
+    print(brain.decide(初始生命=7)["方案"])  # 追击
+~~~
+
+[接口示例](bridge) · [Python 独立对照实现](bridge/reference.py) · [本机检查及计时结果](validation/future-results.json)
+
+星流把分支隔离、过程约束、评分、提交与可视化放进同一个可执行规则。纯 Python 也能实现同样的战术。在这个小例子上，手写 Python 的计算更快。需要多处复用规则、比较落选路径或原子地提交多个字段时，可以先用一条规则验证收益。
+
+~~~sh
+node xing.js run teams/星港突围/战术.xing --trace
+node xing.js study teams/三轮派单 --quick
+node xing.js join teams/星港突围 --out 游戏.xing
+node xing.js build 游戏.xing 游戏.html
+python3 -B bridge/verify.py
+node validation/future.js
+~~~
+
+单入口的纯脚本与游戏支持编译后的时间分支。含记忆、动作或多入口的程序由事务解释器运行。观察只描述你在程序中写出的模型，无法预测未建模的玩家行为、外部服务或现实事件。
 
 ## 550 组全过，为什么还会多扣血？
 

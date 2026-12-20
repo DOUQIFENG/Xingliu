@@ -47,7 +47,7 @@ function fixture(html,useWorker){
   return {read,act,tick,actions,data,frame:()=>frame?.srcdoc,html:()=>read('panel').innerHTML,
     swap:async name=>{read('projects').value=name;await read('projects').onchange();}};
 }
-for(const active of [false,true])test('standalone 0.7 project workbench, '+(active?'Worker protocol':'local fallback'),async()=>{
+for(const active of [false,true])test('standalone 0.8 project workbench, '+(active?'Worker protocol':'local fallback'),async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'workbench06-'));
  try{
  const file=path.join(dir,'studio.html');execFileSync(process.execPath,['studio/build.js',file],{cwd:path.join(__dirname,'..')});

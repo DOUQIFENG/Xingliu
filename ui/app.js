@@ -300,7 +300,7 @@
     }catch(err){toast(err.message);}finally{e.target.value='';}
   };
   $('guide').onclick=()=>{
-    const box=dialog('星流 0.7 · 语法手册');
+    const box=dialog('星流 0.8 · 语法手册');
     handbook.forEach(([title,desc,code],i)=>{
       const entry=element('details');entry.open=!i;entry.append(element('summary',title),element('p',desc));
       if(code)entry.append(element('pre',code));box.append(entry);
