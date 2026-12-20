@@ -1,0 +1,30 @@
+.ruleGrid{display:grid;grid-template-columns:.97fr 1.03fr;gap:18px}
+.ruleGrid .panel{margin:0;min-width:0}
+.plain{font-size:13px;background:transparent;min-height:32px;padding:4px 12px;color:#bacde3}
+#balances,.commands{display:flex;gap:9px;margin:17px 0}
+#balances>div{flex:1;background:#1c3048;border:1px solid #29435c;border-radius:12px;padding:10px 16px;font-size:13px;color:#a8bdd5}
+#balances b{display:block;font-size:30px;line-height:1.22;color:#f2f6ff;font-variant-numeric:tabular-nums}
+#balances>div:first-child b{color:#ffd389}
+.diff{padding:14px 16px;background:#0c1625;border:1px solid #263b51;border-radius:12px}
+#approval{font-size:13px;color:var(--teal)}#approval[data-ok=no]{color:var(--rose)}
+#edits{margin:9px 0}
+#edits>div{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #22334a;padding:7px 0 0;margin-top:7px;color:#b7cde5}
+#edits b{font:600 17px ui-monospace,monospace;color:#fff;white-space:pre}
+#context,.extra,#note{font-size:14px}
+.commands{margin-bottom:11px}
+.commands button{flex:1;padding:9px 7px}
+.commands .cta{flex:1.8;min-width:99px}
+#note{color:var(--teal);min-height:24px}
+#note[data-kind=warn]{color:var(--rose)}
+.extra{border-top:1px solid #28394d;padding-top:15px;margin-top:15px;display:flex;align-items:center;gap:8px;cursor:pointer}
+.extra input{accent-color:var(--teal);width:17px;height:17px}
+.extra+p{margin:4px 0 0;font-size:13px}
+.codePanel nav button{padding:3px 14px;min-height:29px;font-size:13px}
+pre{white-space:pre;overflow:auto;margin:14px 0 0;background:#0a1423;border:1px solid #26394f;border-radius:12px;padding:20px;color:#ddeefd;font:15px/1.9 ui-monospace,Menlo,Consolas,monospace}
+pre[data-lang=py]{font-size:13px;line-height:1.6;max-height:428px}
+pre span{color:#8cf6cc}pre strong{color:#f9be8c;font-weight:500}pre em{color:#d4a9ff;font-style:normal}
+summary{font-weight:600;font-size:14px;cursor:pointer;color:var(--teal)}
+@media(max-width:850px){.ruleGrid{grid-template-columns:1fr}.ruleGrid .panel{padding:15px}.ruleGrid h2{font-size:16px}.codePanel pre{padding:13px;font-size:14px}.codePanel nav button{padding:4px 11px}#balances>div{padding:9px 12px}#balances,.commands{margin:11px 0}.extra{margin-top:10px;padding-top:11px}.ruleGrid{gap:12px}}
+@media(max-width:400px){nav button{font-size:13px;padding:7px 4px}nav{gap:2px}main{width:94%}header .brand{font-size:15px}#context,#note{font-size:13px}.panel{padding:13px}#balances b{font-size:25px}}
+
+#code i{font-style:normal}

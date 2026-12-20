@@ -1,0 +1,27 @@
+{
+  "model": "operator-bag,recurrent-3,branch-ranking-only",
+  "seed": 206,
+  "parameters": 100009844,
+  "width": 4994,
+  "steps": 1,
+  "batch": 15,
+  "start_train": {
+    "groups": 81,
+    "top1": 27,
+    "in_source_order": 27,
+    "binary_loss": 0.6544238328933716
+  },
+  "train": {
+    "groups": 81,
+    "top1": 27,
+    "in_source_order": 27,
+    "binary_loss": 0.6478712558746338
+  },
+  "holdout": {
+    "groups": 27,
+    "top1": 9,
+    "in_source_order": 9,
+    "binary_loss": 0.6568560004234314
+  },
+  "seconds": 4.092
+}

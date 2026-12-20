@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101219">
+<title>星流 · Xingliu 编程工作台</title>
+<style>/*@STYLE@*/</style><style id="viewsCSS">/*@VIEWCSS@*/</style>
+</head>
+<body data-view="result">
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-run" viewBox="0 0 24 24"><path d="M6.3 4.9C6.3 3.4 7.5 3 8.8 3.7L20 10.6Q21.5 12 20 13.4L8.8 20.3C7.5 21 6.3 20.6 6.3 19.1Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.6"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6C9 3 5 4 2 4.5V19c3-1 7-1 10 1 3-2 7-2 10-1V4.5C19 4 15 3 12 6v14"/></symbol>
+  <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 4v6h6M4.6 9a8.5 8.5 0 1 1 0 7"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 5q0-2-2-2H5Q3 3 3 5v9q0 2 2 2"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+  <symbol id="i-tune" viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
+  <symbol id="i-end" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m9 0h8"/></symbol>
+  <symbol id="i-fold" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-screen" viewBox="0 0 24 24"><rect x="2.4" y="4" width="19.2" height="13" rx="2.5"/><path d="M8 21h8m-4-4v4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="i-trace" viewBox="0 0 24 24"><path d="M6 8v8m12-8v4q0 6-6 6H9"/><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/></symbol>
+</svg>
+<header class="bar">
+  <div class="brand">
+    <svg class="symbol" viewBox="0 0 42 42" role="img" aria-label="星流标志">
+      <path fill="#79efd1" d="M23 1C24.6 14.3 27 16.6 40.5 18.4 27 20.2 24.4 22.8 23 36 21 23.2 18.6 20.4 5.5 18.4 18.6 16.4 21 14.1 23 1Z"/>
+      <path fill="#b19bff" d="M9 23q1 8.4 9 9-8 1-9 9-1-8-9-9 8-1 9-9Z"/>
+      <path fill="#effff9" d="M35 2q.7 4.8 5.4 5.5Q35.7 8.1 35 13q-.8-4.9-5.5-5.5Q34.2 6.8 35 2Z"/>
+    </svg>
+    <strong>星流</strong><span class="wordmark">XINGLIU</span><span class="ver">0.2</span>
+  </div>
+  <span class="vr"></span>
+  <button id="examples" class="chip" aria-label="示例库"><svg><use href="#i-grid"/></svg>示例<span class="long">库</span><svg class="arrow"><use href="#i-fold"/></svg></button>
+  <button id="new" title="新建或打开文件" aria-label="新建或打开文件" class="icon"><svg><use href="#i-add"/></svg></button>
+  <div class="spacer"></div>
+  <button id="guide" aria-label="语法手册" title="语法手册"><svg><use href="#i-book"/></svg><span class="desktop">语法手册</span></button>
+  <button id="download" aria-label="导出" title="导出文件"><svg><use href="#i-export"/></svg><span class="desktop">导出</span></button>
+  <button id="run" class="solid" title="运行 (Ctrl + Enter)"><svg><use href="#i-run"/></svg>运行<kbd>Ctrl ↵</kbd></button>
+</header>
+<nav class="mobileTabs" aria-label="工作区">
+  <button id="showCode"><svg><use href="#i-code"/></svg>代码</button>
+  <button id="showResult"><svg><use href="#i-screen"/></svg>运行结果</button>
+</nav>
+<main>
+  <section class="panel editor">
+    <div class="title">
+      <svg class="accent"><use href="#i-code"/></svg><strong class="file" id="file"></strong>
+      <span class="spacer"></span>
+      <button id="copy" class="icon" title="复制代码" aria-label="复制代码"><svg><use href="#i-copy"/></svg></button>
+      <button id="reset" class="icon" title="还原代码" aria-label="还原代码"><svg><use href="#i-reset"/></svg></button>
+    </div>
+    <div id="wrap">
+      <div id="lineMark" hidden></div>
+      <div id="gutter" aria-hidden="true"><pre id="numbers"></pre></div>
+      <div id="codePaint" aria-hidden="true"><pre id="highlight"></pre></div>
+      <textarea id="source" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" aria-label="星流源代码" maxlength="100000"></textarea>
+    </div>
+    <div id="shortcuts"></div>
+    <div class="foot">
+      <svg id="savedIcon"><use href="#i-check"/></svg><span id="saved">本机草稿</span>
+      <span class="spacer"></span><span id="position"></span><i></i>星流 0.2
+    </div>
+  </section>
+  <section class="panel result">
+    <div class="title">
+      <svg class="violet"><use href="#i-screen"/></svg>
+      <strong id="resultName">运行结果</strong>
+      <span class="spacer"></span><span id="status" role="status">就绪</span>
+      <button id="pause" class="icon" title="暂停" aria-label="暂停" hidden><svg><use href="#i-pause"/></svg></button>
+      <button id="expand" class="icon" title="放大预览" aria-label="放大预览"><svg><use href="#i-expand"/></svg></button>
+    </div>
+    <div class="results" id="results">
+      <div id="views" class="x-tabs" hidden></div>
+      <div id="surface" hidden></div>
+      <div id="scene" hidden><canvas id="view" tabindex="0" aria-label="程序画布"></canvas></div>
+      <section id="error" hidden>
+        <div><h2 id="errTitle"></h2><button id="jump">定位代码 ↗</button></div>
+        <p id="errMsg"></p><pre id="errSource"></pre><p id="hint"></p><p id="calls"></p>
+      </section>
+      <section id="outbox" hidden>
+        <h2><svg><use href="#i-terminal"/></svg>控制台</h2>
+        <pre id="out"></pre>
+      </section>
+      <section id="memory" hidden>
+        <h2><svg><use href="#i-trace"/></svg>共享记忆<span class="spacer"></span><button id="undo" title="撤销上次记忆变更">撤销</button><button id="redo" title="重新执行变更">重做</button></h2>
+        <div id="saves"></div><p id="persistence"></p>
+      </section>
+      <section id="control" hidden>
+        <h2><svg><use href="#i-tune"/></svg>实时参数<span class="spacer"></span><button id="revert"><svg><use href="#i-reset"/></svg>重置</button></h2>
+        <div id="params"></div>
+      </section>
+      <section id="steps" hidden>
+        <h2><svg><use href="#i-trace"/></svg>管道追踪</h2>
+        <div id="trace"></div>
+      </section>
+    </div>
+  </section>
+</main>
+<dialog id="popup" aria-labelledby="topic">
+  <div class="modalTitle"><strong id="topic"></strong><button id="close" class="icon" aria-label="关闭"><svg><use href="#i-end"/></svg></button></div>
+  <div id="modal"></div>
+</dialog>
+<input type="file" id="openFile" accept=".xing,.txt,text/plain" hidden>
+<div id="toast" role="status" hidden></div>
+<script id="engine">/*@ENGINE@*/</script>
+<script id="host">/*@HOST@*/</script>
+<script id="viewsJS">/*@VIEWS@*/</script>
+<script>/*@EXPORT@*/</script>
+<script>/*@NATIVE@*/</script>
+<script>const desktopFiles=/*@DESKTOP@*/;const samples=/*@SAMPLES@*/;const handbook=/*@GUIDE@*/;</script>
+<script>/*@APP@*/</script>
+</body>
+</html>

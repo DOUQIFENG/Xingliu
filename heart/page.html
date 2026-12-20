@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#09051c">
+<title>星河之心 · 星流</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#070819;color:#ffecf4;font:14px/1.45 system-ui,"PingFang SC",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+main{height:100vh;height:100dvh;overflow:hidden;display:grid;place-items:center;background:linear-gradient(#09051c,#070819)}
+canvas{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100vw,149vh,149dvh);aspect-ratio:3/2;touch-action:none;outline:none;cursor:pointer;mask-image:linear-gradient(to right,transparent,#000 6%,#000 94%,transparent);-webkit-mask-image:linear-gradient(to right,transparent,#000 6%,#000 94%,transparent)}
+@media(max-aspect-ratio:4/5){canvas{width:min(135vw,148dvh);top:48%}}
+nav{position:absolute;bottom:max(15px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:1px;padding:3px 6px;border-radius:32px;border:1px solid #e2d1ff28;background:#150f2c9c;backdrop-filter:blur(12px);box-shadow:0 4px 42px #13052e35}
+button{position:relative;background:none;border:0;width:46px;height:44px;border-radius:30px;display:grid;place-items:center;color:#ffe3ef;cursor:pointer}
+button:focus-visible,button:hover{background:#b5a8ee25;outline:0}
+button i{display:block;width:16px;height:16px;border-radius:50%;background:var(--c);box-shadow:0 0 13px var(--c)}
+button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
+#pause{border-left:1px solid #c8b2ef31;border-radius:0 23px 23px 0}
+#pause svg{width:18px;height:18px}
+#hint{pointer-events:none;position:absolute;top:max(22px,env(safe-area-inset-top));font-size:13px;color:#d7c3e0;letter-spacing:.17em;text-shadow:0 1px 6px #190829;animation:fade 8s ease forwards}
+@keyframes fade{0%,62%{opacity:1}100%{opacity:0}}
+#error{position:absolute;top:42%;max-width:88vw;background:#230b25;padding:18px;border-radius:12px}#error:empty{display:none}
+@media(max-height:480px) and (orientation:landscape){nav{right:10px;flex-direction:column;padding:6px 2px}#pause{border-left:none;border-top:1px solid #c8b2ef31;border-radius:0 0 23px 23px}#hint{top:8px;font-size:11px}}
+</style>
+</head>
+<body>
+<main>
+<canvas id="sky" tabindex="0" aria-label="星河之心。轻触绽放，按住拖动。键盘可用空格和方向键。"></canvas>
+<div id="hint">轻触绽放　·　按住拖动</div>
+<nav aria-label="选择色彩或暂停">
+<button id="rose" aria-label="玫瑰色" aria-pressed="true" style="--c:#ff5d8a"><i></i></button>
+<button id="lilac" aria-label="紫藤色" aria-pressed="false" style="--c:#bd86ff"><i></i></button>
+<button id="ice" aria-label="冰蓝色" aria-pressed="false" style="--c:#62e8ff"><i></i></button>
+<button id="pause" aria-label="暂停"><svg viewBox="0 0 20 20" fill="currentColor"><path id="icon" d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg></button>
+</nav>
+<div role="alert" id="error"></div>
+<noscript>请用启用 JavaScript 的浏览器打开。</noscript>
+</main>
+<script>/*@ENGINE@*/</script>
+<script>/*@HOST@*/</script>
+<script>
+(()=>{
+  const el=id=>document.getElementById(id);
+  const draw=el('sky');
+  const stage=XingHost.stage(draw,()=>{},e=>{el('error').textContent=e.message;});
+  const program=/*@COMPILED@*/;
+  const colors={rose:343,lilac:282,ice:200};
+  function play(resume){
+    if(resume)stage.play();else stage.pause();
+    el('icon').setAttribute('d',resume?'M4 3h4v14H4zM12 3h4v14h-4z':'M5 2l12 8-12 8z');
+    el('pause').setAttribute('aria-label',resume?'暂停':'继续');
+  }
+  const moving=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  stage.start(program,{},moving);
+  if(!moving)play(false);
+  el('pause').onclick=()=>play(!stage.playing);
+  for(const [id,hue] of Object.entries(colors)){
+    el(id).onclick=()=>{
+      if(!stage.vm)return;
+      for(const name of Object.keys(colors))el(name).setAttribute('aria-pressed',String(id===name));
+      stage.vm.tune({色相:hue});
+      if(!stage.playing)stage.vm.frame(0);
+    };
+  }
+  draw.addEventListener('pointerdown',()=>{if(!stage.playing)play(true);});
+  draw.addEventListener('keydown',e=>{if(!stage.playing&&['Space','Enter'].includes(e.code))play(true);});
+})();
+</script>
+</body></html>

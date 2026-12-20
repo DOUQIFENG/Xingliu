@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>星流 0.6 · 项目工作台</title>
+<style>/*@CSS@*/</style></head>
+<body>
+<header><div class="wrap bar">
+ <div class="brand"><svg viewBox="0 0 36 36" width="36" height="36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#174c40"/><path d="M7 23Q19 19 21 5Q21 19 31 17Q20 20 17 32Q17 20 7 23" fill="#b7f4ca"/><circle cx="10" cy="11" r="2.6" fill="#f9faf1"/></svg>星流 <small>0.6</small></div>
+ <span class="rule"></span><label class="project"><select id="projects" aria-label="项目"></select></label><span class="gap"></span>
+ <button id="new">新建</button><button id="import">导入</button><input type="file" id="picker" accept=".xing,.json" multiple hidden>
+ <button id="save">导出</button><button id="help" aria-label="使用帮助">帮助</button>
+</div></header>
+<main class="wrap">
+ <section class="intro"><div><div class="kicker">ICA &nbsp;/&nbsp; 项目工作台</div><h1 id="title"></h1><p id="desc"></p></div>
+ <div class="tools"><select aria-label="比较目标" id="goal"><option value="space">少用中间列表</option><option value="speed">运行更快</option></select>
+ <button class="outline" id="preview">▷ 预览</button><button id="run" class="primary">推演与验证</button></div></section>
+ <div class="workspace">
+  <div class="left">
+   <section class="editor"><div class="editbar"><div id="files"></div><button id="file" title="新建文件" aria-label="新建文件">＋</button></div>
+    <div class="code"><pre id="lines" aria-hidden="true"></pre><pre id="paint" aria-hidden="true"></pre><textarea id="source" aria-label="星流源程序" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" wrap="off"></textarea></div>
+    <div class="foot"><span id="caret"></span><button id="rename">文件设置</button><span class="gap"></span><label><input id="auto" type="checkbox"> 停笔后自动推演</label></div>
+   </section>
+   <section class="box inspector"><div class="row"><h2>编写检查</h2><span class="gap"></span><span id="live" role="status"></span></div><div id="issues"></div></section>
+  </div>
+  <section class="box analysis"><nav id="nav"><button data-tab="results" class="active">方案对照</button><button data-tab="links">依赖关系</button><button data-tab="tests">验收</button><button data-tab="past">历史</button></nav>
+   <div id="panel"></div>
+  </section>
+ </div>
+ <footer><span id="storage"></span><span class="gap"></span><button id="classic">打开单文件工作台 ↗</button></footer>
+</main>
+<dialog id="popup"><div class="row heading"><h2 id="caption"></h2><span class="gap"></span><button id="close" aria-label="关闭">关闭 ×</button></div><div id="inside"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="text/plain" id="vstyle">/*@VSTYLE@*/</script>
+<script id="core">/*@CORE@*/</script><script id="host">/*@HOST@*/</script><script id="views">/*@VIEWS@*/</script><script>/*@EXPORT@*/</script>
+<script>const demos=/*@SAMPLES@*/,classic=/*@CLASSIC@*/;</script>
+<script>/*@APP@*/</script>
+</body></html>

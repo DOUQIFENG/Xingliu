@@ -1,0 +1,9 @@
+node_modules/
+__pycache__/
+*.pyc
+*.jsonl
+*.log
+*-备份.json
+.env
+.env.*
+.DS_Store

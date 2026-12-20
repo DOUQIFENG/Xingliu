@@ -1,0 +1,59 @@
+#think{min-height:30px;padding:0 11px;gap:6px;color:#bcabff;background:#292641;border:1px solid #474260;font-size:13px}
+#think svg{height:15px;width:15px}
+#think:hover,#think[aria-pressed=true]{color:#ccbfff;background:#353053}
+#reason,#caseReport{font-size:14px;line-height:1.65;color:#d3deee;overflow-wrap:anywhere}
+#reason{background:radial-gradient(ellipse at 85% 0%,#2a2948aa,transparent 38%),linear-gradient(168deg,#1b2231,#161e29);border-radius:14px;border:1px solid #343e52;padding:clamp(15px,4cqw,26px)}
+#reason h2{font-size:clamp(21px,4.8cqw,29px);color:#f3f6fe;font-weight:680;line-height:1.35;margin:16px 0 5px;min-height:0}
+#reason h3{font-weight:640;font-size:18px;letter-spacing:.01em;color:#eff7ff;margin:0 0 4px}
+#reason p,#caseReport p{margin:7px 0 11px;color:#b6c3d5}
+#reason p:empty{display:none}
+#reason p.ica-meta{font-size:13px;margin:5px 0 14px;color:#a4b4cc}
+#reason code,#caseReport code{font-family:var(--mono);overflow-wrap:anywhere;white-space:pre-wrap}
+#reason .ica-small,#caseReport .ica-small{font-size:12px;color:#98abc3}
+.ica-chip{border-radius:5px;padding:3px 7px;font:600 11px/1.4 var(--mono);letter-spacing:.075em;background:#243848;border:1px solid #365267;color:#9ce3f1}
+.ica-mode{color:#c1afff;border-color:#514a73;background:#312b4a}
+.ica-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.ica-row small{font-size:12px;letter-spacing:.03em;color:#b6bfdb}
+.ica-row small:last-child{color:#90a0bb;font-variant-numeric:tabular-nums}
+.ica-sig,.ica-final{display:block;color:#83ebd3;font-size:14px;padding:5px 0}
+.ica-q{background:#101621a6;border:1px solid #323e52;border-radius:12px;padding:15px;margin:12px 0}
+.ica-choices{display:grid;gap:8px;margin-top:12px}
+.ica-choice{display:grid;grid-template-columns:minmax(3.1em,auto) 1fr 12px;gap:12px;border:1px solid #3c4960;background:#202c3d;width:100%;text-align:left;padding:12px;min-height:58px}
+.ica-choice:hover,.ica-choice:focus-visible{background:#253e46;border-color:#62cbb3}
+.ica-choice strong{color:#95f1da;font:650 21px/1.2 var(--mono);text-align:center}
+.ica-choice code{font-size:14px;min-width:0;border-left:1px solid #425168;padding-left:13px}
+.ica-choice span{font-size:20px;color:#96a9c1}
+.ica-primary{color:#092b22;font-weight:680;background:var(--accent);width:100%;min-height:46px;margin:7px 0 12px}
+.ica-primary:hover{background:#9ff7e1;color:#10362d}
+.ica-secondary{background:#2b3c4c;color:#8cf1d8;border:1px solid #43655e;margin-top:7px;font-size:13px;white-space:nowrap;min-height:41px}
+.ica-plain{font-size:13px;padding:5px 6px;color:#b9bcff}
+.ica-wrong,#reason .ica-wrong{color:#ffb4a6}
+.ica-ok,#reason .ica-ok{color:var(--accent)}
+#reason details,#caseReport details{border-top:1px solid #354052;font-size:13px}
+#reason summary,#caseReport summary{cursor:pointer;padding:11px 0;color:#cbdaec}
+#reason summary:hover,#caseReport summary:hover{color:#fff}
+#reason .ica-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(108px,100%),1fr));align-items:end;gap:9px;padding:6px 0 16px}
+.ica-form label{display:grid;gap:4px;font-size:12px}
+.ica-form input,#modal textarea{font:16px/1.45 var(--mono);width:100%;min-width:0;border:1px solid #45516a;border-radius:8px;background:#0d1420;color:#e2f2ff;padding:8px 10px;min-height:41px}
+#modal textarea{resize:vertical;min-height:100px}
+.ica-data{margin:1px 0 12px}
+.ica-data>div{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(42px,.5fr) minmax(40px,.55fr);align-items:center;gap:6px;color:#dbe8f6;padding:8px 0;border-bottom:1px solid #293547}
+.ica-data b{color:#d1dbed;font:14px var(--mono)}
+.ica-data span{text-align:right;font-size:12px}
+.ica-reject{border-top:1px solid #344056;padding:8px 0 0}
+.ica-reject code{color:#f8c9b7}
+.ica-diff,.ica-example,.ica-expression{display:block;background:#0c1624;border-radius:10px;white-space:pre-wrap;font:14px/1.8 var(--mono);overflow-wrap:anywhere;margin:14px 0;overflow:hidden}
+.ica-diff code{display:block;padding:8px 12px}
+.ica-diff code:first-child{color:#ffadad;background:#492a394d}
+.ica-diff code:last-child{color:#9cf3ce;background:#15453670}
+.ica-example,.ica-expression{padding:12px;color:#b1e8db}
+#caseReport{padding:8px 14px 0;margin-bottom:14px;background:#17272e;border:1px solid #304d50;border-radius:12px}
+#caseReport .ica-row{min-height:33px}
+#caseReport .ica-final{font-size:13px}
+#caseReport summary{padding:7px 0}
+#highlight .idea{color:#96f2da;background:#17463c;border-radius:4px}
+@container (max-width:430px){
+ #reason{padding:13px}.ica-q{padding:11px}.ica-choice{gap:6px;min-height:50px;padding:10px 7px}.ica-choice strong{font-size:18px}.ica-choice code{font-size:13px;padding-left:10px}
+ #reason h3{font-size:16px}#reason p{font-size:13px}.ica-sig{font-size:13px}
+}
+@media(max-width:410px){#think{padding:0 8px}#think svg{display:none}}
