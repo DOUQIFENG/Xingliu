@@ -1,6 +1,28 @@
-# 星流 0.8
+# 星流 0.9
 
-**[手机上试一次决策](https://douqifeng.github.io/Xingliu/?demo=future)** · [打开派单软件](https://douqifeng.github.io/Xingliu/?demo=orders) · [工作台](https://douqifeng.github.io/Xingliu/) · [离线 HTML](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/main/dist/Xingliu-0.8.html)
+**[手机玩《逐暮》](https://douqifeng.github.io/Xingliu/race/)** · **[试一次物理预测](https://douqifeng.github.io/Xingliu/physics/)** · [修改赛车源码](https://douqifeng.github.io/Xingliu/?demo=race) · [项目工作台](https://douqifeng.github.io/Xingliu/) · [离线工作台](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/main/dist/Xingliu-0.9.html)
+
+## 先预测碰撞，再真的打一球
+
+打开[物理试验场](https://douqifeng.github.io/Xingliu/physics/)，换靶心或移动挡板。三个方向分别推演两秒，画面列出每条轨迹的终点距靶心多远。点任意方向再发射，结算显示实际结果和预测误差。可以故意选直行，观察球撞上中间的挡板后怎样反弹。
+
+[试投.xing](teams/物理试验场/试投.xing) 中的 `滚动` 函数同时用于预演和实际运动。改变摩擦、弹性或者障碍物位置，两边一起生效。这里对照的是同一个离散物理模型的两次执行。`采用 仅推演` 让三条分支独立运行，结束时保留预测轨迹，现实中的球还在发球点。手动实现三份世界副本、保存与恢复随机种子、隔离音画副作用的工作由运行时负责。
+
+## 用星流编写 3D 赛车
+
+《逐暮》是面向 0.9 的低多边形赛车示例。选择赛道、赛制、车辆调校和辅助后点开始。默认自动油门，横屏时左手控制方向，右手可同时刹车、拉手刹或开氮气。电脑用方向键或 WASD，空格手刹，左 Shift 增压，R 复位，P 暂停。点「视角」可切换跟车、车头和高位镜头。声音在点击画面后启用。
+
+| 文件 | 可以修改的内容 |
+| --- | --- |
+| [驾驶.xing](teams/逐暮/驾驶.xing) | 100 Hz 车辆模型、轮胎受力、三种赛制和对手四条车道的两秒预演 |
+| [车身.xing](teams/逐暮/车身.xing) | 车漆、轮毂、车身姿态、尾灯和尾翼 |
+| [赛道.xing](teams/逐暮/赛道.xing) | 相机、山脊、天际线、道路、路灯和雨 |
+| [比赛.xing](teams/逐暮/比赛.xing) | 发车、暂停、结算、多点触控、合成配乐和引擎声 |
+
+项目代码全部用 `.xing` 写。运行时用 JavaScript 实现，浏览器通过 WebGL 绘制三角形，通过 Web Audio 发声，缺少 WebGL 时使用软件深度缓冲。赛车沿用逐暮的车辆和对手逻辑，重新制作了场景、合成音效与操作界面。通用刚体求解器支持平移球体和轴对齐长方体。赛车的转向、载荷转移和侧滑另见驾驶模型。
+
+[3D、物理、音频和触控接口](language.md#09--三维游戏) · [编辑物理试验场](https://douqifeng.github.io/Xingliu/?demo=physics) · [星港突围](https://douqifeng.github.io/Xingliu/?demo=future) · [派单软件](https://douqifeng.github.io/Xingliu/?demo=orders)
+
 
 ## 如果能预判三秒，这一步该怎么走？
 
@@ -90,7 +112,7 @@ node check_xingliu.mjs ./battle.mjs damage
 
 用支持 JavaScript 的浏览器打开上方链接，无需登录。聊天应用的内置浏览器运行失败时，可选择「在浏览器中打开」。离线版可从下载目录用浏览器打开。想分享作品，点「导出」选择独立 HTML。想继续编辑，请导出完整备份并自行保管，里面包含源文件和失败记录。浏览器存储不足或在隐私模式下，请在关闭前完成备份。
 
-在顶部项目菜单可以切换到星港防线、集市结算、精准靠岸、联合补全、星河之心和其他程序。工作台适用于有限数值规则、二维互动和应用原型。它能生成受约束的函数，还不能从一句自然语言独立完成大型游戏。
+在顶部项目菜单可以切换到星港防线、集市结算、精准靠岸、联合补全、星河之心和其他程序。工作台适用于有限数值规则、二维与三维互动和应用原型。它能生成受约束的函数，还不能从一句自然语言独立完成大型游戏。
 
 ## 电脑上运行
 
@@ -123,7 +145,7 @@ node xing.js desktop examples/本地清单.xing 本地清单.py
 - 列表改写支持特定的纯筛选、映射和求和组合。按相同输入回放，对比输出、状态、控件树、绘图与声音指令。实际屏幕、声音设备、外部服务和未覆盖输入仍须另测。
 - 调参时在验收页写明一个参数和最多 8 个值。项目最多有 20 个自定义场景，合计最多 480 步。没有可靠的验收条件时不能新建已验证版本。
 - 浏览器不会测量整个进程的峰值内存。命令行在独立 Node 子进程中实测。运行计时排除了编译、检查样例和屏幕绘制。结果不可直接推算其他设备上的表现。
-- 语言当前主要面向二维互动、界面、静态网页和数值规则。桌面导出依赖 Python、Tk 和 Node。HTML 文件没有打包为 Android APK。
+- 语言当前主要面向二维与三维互动、界面、静态网页和数值规则。桌面导出依赖 Python、Tk 和 Node。HTML 文件没有打包为 Android APK。
 
-详见 [架构、证据与边界](ARCHITECTURE.md)、[语法说明](language.md) 和 [各项目源码](teams)。在线工作台通过 GitHub Pages 发布，使用 `gh-pages` 分支的根目录。更新站点时请把构建生成的 `index.html` 同步到该分支，保留 `.nojekyll`。见 [GitHub 发布目录说明](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)。
+详见 [架构、证据与边界](ARCHITECTURE.md)、[语法说明](language.md) 和 [各项目源码](teams)。在线工作台通过 GitHub Pages 发布，使用 `gh-pages` 分支的根目录。更新站点时请把构建生成的 `index.html` 同步到该分支，将 `dist/Duskline.html` 和 `dist/Physics.html` 分别放入 `race/index.html` 和 `physics/index.html`，保留 `.nojekyll`。见 [GitHub 发布目录说明](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)。
 

@@ -1,0 +1,10 @@
+{
+  "name":"物理试验场",
+  "demo":"physics",
+  "description":"同一个物理世界预演三条轨迹，再任选一条实际发射，比较落点。移动挡板或更换靶心能改变结果。",
+  "files":["试投.xing"],
+  "trials":[
+    {"name":"三条未来不改变现实","view":"game","expect":{"values":{"最优":0,"步数":0}}},
+    {"name":"移动挡板后可以直达中间","view":"game","steps":[{"tick":1,"pointer":{"tap":true,"x":637,"y":291}},{"tick":1,"pointer":{"tap":true,"x":490,"y":287}}],"expect":{"values":{"最优":1,"步数":0}}}
+  ]
+}

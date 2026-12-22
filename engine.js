@@ -1,11 +1,11 @@
-/* 星流 Xingliu 0.8.0 | independent lexer, parser and interpreter | no dependencies */
+/* 星流 Xingliu 0.9.0 | independent lexer, parser and interpreter | no dependencies */
 (function (root, factory) {
   'use strict';
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Xingliu = factory();
 })(globalThis, function () {
   'use strict';
-  const VERSION = '0.8.0';
+  const VERSION = '0.9.0';
   const own = (obj,k) => Object.prototype.hasOwnProperty.call(obj,k);
   const MAX_LIST = 12000, MAX_TEXT = 64000, MAX_SOURCE = 100000;
   class XingError extends Error {
@@ -547,6 +547,7 @@
       this.memory=new Map();this.undoStack=[];this.redoStack=[];this.tx=null;this.checking=false;
       this.ui=null;this.views=program.surfaces.map(s=>({kind:s.kind,name:s.name}));this.current=null;this.nodes=null;this.events=[];
       this.viewMode=false;this.rev=0;this.parameters=[];this.output=[];this.trace=[];this.frameCount=0;
+      this.fixedTime=this.fixedRest=this.fixedTicks=0;this.inFrame=this.fixedBusy=this.fixedUsed=false;
       this.stack=0;this.totalTime=0;this.drawing=false;this.active={line:1,col:1};
       this.resetBudget();install(this);
       this.input(0,{});
@@ -646,7 +647,7 @@
     select(kind){
       const target=this.program.surfaces.find(s=>s.kind===surfaceNames[kind]);
       if(!target)fail(this.active,'这个程序没有「'+kind+'」入口。');
-      this.current=target;this.ui=null;this.events=[];this.frameCount=0;this.totalTime=0;this.input(0,{});
+      this.current=target;this.ui=null;this.events=[];this.frameCount=0;this.totalTime=this.fixedTime=this.fixedRest=this.fixedTicks=0;this.input(0,{});
       this.drawing=false;if(this.visual)this.render();
       return this;
     }
@@ -711,7 +712,7 @@
       const values=this.dynamic.map(([,s])=>s.value);
       const tally={n:0};
       for(const value of values)encode(value,{},tally);
-      return {future:this.lastFuture,program:this.program,constants:this.constants,time:this.totalTime,frame:this.frameCount,seed:this.seed,values,
+      return {fixedTime:this.fixedTime,fixedRest:this.fixedRest,fixedTicks:this.fixedTicks,future:this.lastFuture,program:this.program,constants:this.constants,time:this.totalTime,frame:this.frameCount,seed:this.seed,values,
         params:Object.fromEntries(this.parameters.map(p=>[p.name,p.value]))};
     }
     restore(s){
@@ -721,13 +722,14 @@
         this.constants=s.constants;this.stable.forEach(([,slot],i)=>slot.value=s.constants[i]);
       }
       this.dynamic.forEach(([,slot],i)=>slot.value=s.values[i]);
+      this.fixedTime=s.fixedTime;this.fixedRest=s.fixedRest;this.fixedTicks=s.fixedTicks;
       this.totalTime=s.time;this.frameCount=s.frame;this.seed=s.seed;this.lastFuture=s.future||null;
       this.input(0,{});this.history.length=0;
       return this;
     }
     fork(params={},options={}){
       const snap=this.checkpoint();
-      const other=new Runtime(this.program,{...this.opts,draw:null,tone:null,history:0,...options,seed:this.opts.seed??this.initialSeed});
+      const other=new Runtime(this.program,{...this.opts,draw:null,tone:null,sound:null,history:0,...options,seed:this.opts.seed??this.initialSeed});
       return other.restore(snap).tune(params);
     }
     rewind(seconds){
@@ -752,7 +754,12 @@
       if(this.output.length>=500||(this.outSize+=str.length)>MAX_TEXT)guard(t,'控制台输出太多了。');
       this.output.push(str);
     }
+    points(p,key,flag){
+      const normalize=(v,i)=>({id:Number.isSafeInteger(v?.id)?v.id:i,x:Number.isFinite(v?.x)?v.x:360,y:Number.isFinite(v?.y)?v.y:240});
+      return Array.isArray(p[key])?p[key].slice(0,10).map(normalize):p[flag]?[normalize(p,0)]:[];
+    }
     input(dt,p) {
+      this.touches=this.points(p,'touches','down');this.taps=this.points(p,'taps','tap');
       this.keys=p.keys;
       const vals={'时间 time':this.totalTime,'间隔 dt':dt,'指针X pointerX':Number.isFinite(p.x)?p.x:360,
         '指针Y pointerY':Number.isFinite(p.y)?p.y:240,'按下 pressed':!!p.down,'点击 tapped':!!p.tap,
@@ -766,7 +773,8 @@
       if(!this.animated)return this;
       if(this.track){
         try{
-          const before=this.checkpoint(),pointer={x:p.x,y:p.y,tap:!!p.tap,down:!!p.down,keys:new Set(p.keys||[])};
+          const before=this.checkpoint(),pointer={x:p.x,y:p.y,tap:!!p.tap,down:!!p.down,keys:new Set(p.keys||[]),
+            touches:this.points(p,'touches','down'),taps:this.points(p,'taps','tap')};
           this.history.push({before,pointer,dt:Math.max(0,Math.min(.1,dt))});
           if(this.history.length>this.track)this.history.shift();
         }catch(err){this.track=0;this.history.length=0;this.historyError=err.message;}
@@ -774,7 +782,13 @@
       this.resetBudget();this.output=this.startOutput.slice();this.outSize=this.startSize;this.trace=this.startTrace.slice();
       this.totalTime+=Math.max(0,Math.min(.1,dt));this.frameCount++;this.input(Math.max(0,Math.min(.1,dt)),p);
       if(this.draw?.clear)this.draw.clear();
-      this.protect(()=>this.tick?this.tick():this.exec((this.current||this.program.frame).body,new Env(this.main)));
+      this.fixedUsed=false;this.inFrame=true;this.scene3=null;this.overlay3=this.backdrop3=false;
+      this.depth3=this.faces3=this.sounds3=0;
+      try{
+        this.protect(()=>this.tick?this.tick():this.exec((this.current||this.program.frame).body,new Env(this.main)));
+        if(this.depth3)fail(this.active,'局部坐标缺少 退出局部()。');
+        this.draw?.finish?.();
+      }finally{this.inFrame=false;}
       return this;
     }
     exec(body,e){
@@ -981,6 +995,7 @@
     const def=(names,min,func,max=min)=>{
       for(const name of names.split(' '))vm.base.define(name,new Fn(name,{min,max,native:func}),{});
     };
+    installDynamics(vm,def);installGame(vm,def);
     for(const name of ['圆周率','PI','π'])vm.base.define(name,Math.PI,{});
     def('最近决策 lastDecision',0,()=>vm.lastFuture);
     def('按键 keyDown',1,([s],t)=>{
@@ -1122,10 +1137,272 @@
           }else if(type==='a'&&x instanceof Q){match(x,quantity(1,'度',t),t);args[i]=x.n;}
           else {number(x,t);if(type==='p'&&x<0)fail(t,'半径、宽度和字号不能为负数。');}
         }
+        if(vm.scene3)vm.overlay3=true;
         vm.drawing=true;if(vm.draw)vm.draw.emit(name,args);return null;
       },req.length+opt.length);
     }
   }
+  /* --- DYNAMICS --- */
+  // Translation-only rigid bodies. Bodies use ordinary immutable Xingliu records,
+  // so an imagined future needs neither a parallel engine nor special snapshots.
+  const add3=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+  const sub3=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+  const scale3=(a,k)=>[a[0]*k,a[1]*k,a[2]*k];
+  const dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const cross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const norm3=a=>Math.hypot(...a);
+  const clamp3=(x,l,h)=>Math.max(l,Math.min(h,x));
+  function vec3(x,t){
+    if(!Array.isArray(x)||x.length!==3||!x.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e12))
+      fail(t,'三维向量应为 [x, y, z]，每个数的绝对值不超过 1 万亿。');
+    return x;
+  }
+  function unit3(a,t){
+    const d=norm3(a);if(d<1e-12)fail(t,'方向向量不能为零。');return scale3(a,1/d);
+  }
+  function range3(x,a,b,t){
+    if(!Number.isFinite(x)||x<a||x>b)fail(t,'参数需要是 '+a+' 到 '+b+' 之间的数。');return x;
+  }
+  function gameSeconds(x,t){
+    if(x instanceof Q){match(x,quantity(1,'秒',t),t);return x.n;}
+    return number(x,t);
+  }
+  function installDynamics(vm,def){
+    for(const [label,fn] of [['向量加 add3',add3],['向量减 sub3',sub3],['点乘 dot3',dot3],['叉乘 cross3',cross3]]){
+      def(label,2,([a,b],t)=>fn(vec3(a,t),vec3(b,t)));
+    }
+    def('向量长 length3',1,([v],t)=>norm3(vec3(v,t)));
+    def('单位向量 normalize3',1,([v],t)=>unit3(vec3(v,t),t));
+    def('向量缩放 scale3',2,([v,s],t)=>vec3(scale3(vec3(v,t),number(s,t)),t));
+    def('轮胎余力 tireGrip',2,([grip,long],t)=>{
+      range3(grip,0,1e10,t);number(long,t);return Math.sqrt(Math.max(0,grip*grip-long*long));
+    });
+    def('定步更新 fixedStep',2,([period,fn],t)=>{
+      if(vm.tx||vm.viewMode||vm.checking||!vm.inFrame||vm.fixedBusy||vm.fixedUsed)
+        fail(t,'每帧只能执行一次定步更新，不能嵌套或放入预演。');
+      if(!(fn instanceof Fn)||fn.native||fn.params.length||fn.action)fail(t,'定步更新需要一个无参函数。');
+      const dt=range3(gameSeconds(period,t),.001,1,t);
+      const old=['时间','time','间隔','dt','帧数','frameCount'].map(n=>vm.base.vars.get(n)),save=old.map(v=>v.value);
+      vm.fixedUsed=vm.fixedBusy=true;
+      vm.fixedRest+=save[2];let steps=0;
+      try{
+        while(vm.fixedRest+1e-10>=dt){
+          vm.cost(5,t);vm.fixedRest=Math.max(0,vm.fixedRest-dt);vm.fixedTime+=dt;vm.fixedTicks++;steps++;
+          old[0].value=old[1].value=vm.fixedTime;old[2].value=old[3].value=dt;
+          old[4].value=old[5].value=vm.fixedTicks;
+          vm.call(fn,[],t);
+        }
+      }finally{vm.fixedBusy=false;old.forEach((s,i)=>s.value=save[i]);}
+      return steps;
+    });
+    def('重置定步 resetFixed',0,(_,t)=>{
+      if(vm.tx||vm.checking||vm.viewMode||vm.fixedBusy)fail(t,'不能在预演、界面或定步函数内重置时钟。');
+      vm.fixedTicks=vm.fixedRest=vm.fixedTime=0;return null;
+    });
+    function create(pos,vel,size,mass,bounce,mu,sensor,t){
+      const p=vec3(pos,t),v=vec3(vel,t);
+      if(typeof size==='number')range3(size,1e-6,1e9,t);
+      else vec3(size,t).forEach(k=>range3(k,1e-6,1e9,t));
+      range3(mass,0,1e10,t);if(mass>0&&mass<1e-8)fail(t,'质量过小。');
+      return {p,v:mass?v:[0,0,0],size,w:mass?1/mass:0,mass,e:range3(bounce,0,1,t),mu:range3(mu,0,5,t),sensor:truth(sensor,t)};
+    }
+    function load(v,t){
+      if(!(v instanceof Record))fail(t,'请传入刚体记录。');
+      const f=v.fields;
+      return create(f.get('位置'),f.get('速度'),f.get('尺寸'),f.get('质量'),f.get('弹性'),f.get('摩擦'),f.get('感应'),t);
+    }
+    function store(a,t){
+      return futureRecord({位置:vec3(a.p,t),速度:vec3(a.v,t),尺寸:a.size,质量:a.mass,弹性:a.e,摩擦:a.mu,感应:a.sensor});
+    }
+    def('刚体 body3',4,([p,v,s,m,e=.3,mu=.45,trigger=false],t)=>store(create(p,v,s,m,e,mu,trigger,t),t),7);
+    function boxSphere(a,b){
+      const r=b.size,d=sub3(b.p,a.p),h=scale3(a.size,.5);
+      const delta=d.map((n,i)=>n-clamp3(n,-h[i],h[i])),l=norm3(delta);
+      if(l>r+1e-9)return null;
+      if(l>1e-9)return {n:scale3(delta,1/l),depth:Math.max(0,r-l)};
+      const gap=h.map((x,i)=>x-Math.abs(d[i])),k=gap.indexOf(Math.min(...gap)),n=[0,0,0];
+      n[k]=d[k]<0?-1:1;return {n,depth:r+gap[k]};
+    }
+    function contact(a,b){
+      const A=Array.isArray(a.size),B=Array.isArray(b.size);
+      if(A&&!B)return boxSphere(a,b);
+      if(!A&&B){const c=boxSphere(b,a);if(c)c.n=scale3(c.n,-1);return c;}
+      const d=sub3(b.p,a.p);
+      if(A){
+        const overlap=d.map((n,i)=>(a.size[i]+b.size[i])*.5-Math.abs(n)),depth=Math.min(...overlap);
+        if(depth< -1e-9)return null;
+        const k=overlap.indexOf(depth),n=[0,0,0];n[k]=d[k]<0?-1:1;
+        return {n,depth:Math.max(0,depth)};
+      }
+      const r=a.size+b.size,l=norm3(d);
+      return l>r+1e-9?null:{n:l>1e-9?scale3(d,1/l):[1,0,0],depth:Math.max(0,r-l)};
+    }
+    def('发生碰撞 overlaps3',2,([a,b],t)=>!!contact(load(a,t),load(b,t)));
+    def('施加冲量 impulse3',2,([v,j],t)=>{
+      const a=load(v,t);a.v=add3(a.v,scale3(vec3(j,t),a.w));return store(a,t);
+    });
+    def('施力 force3',3,([v,f,dt],t)=>{
+      const a=load(v,t);a.v=add3(a.v,scale3(vec3(f,t),a.w*range3(gameSeconds(dt,t),0,1,t)));return store(a,t);
+    });
+    function solve(a,b,c){
+      const w=a.w+b.w;if(!w||a.sensor||b.sensor)return 0;
+      const n=c.n;
+      if(c.depth>0){
+        a.p=sub3(a.p,scale3(n,c.depth*a.w/w));b.p=add3(b.p,scale3(n,c.depth*b.w/w));
+      }
+      const dv=sub3(b.v,a.v),normal=dot3(n,dv);
+      if(normal>=0)return 0;
+      const bounce=Math.min(a.e,b.e),j=-(1+(normal<-.2?bounce:0))*normal/w;
+      const tangent=sub3(dv,scale3(n,normal)),speed=norm3(tangent);
+      const friction=speed>1e-10?Math.min(speed/w,j*Math.sqrt(a.mu*b.mu))/speed:0;
+      const impulse=sub3(scale3(n,j),scale3(tangent,friction));
+      a.v=sub3(a.v,scale3(impulse,a.w));b.v=add3(b.v,scale3(impulse,b.w));return j;
+    }
+    def('物理步进 physics3',2,([items,duration,g=[0,-9.81,0],sub=2,drag=0],t)=>{
+      list(items,t);if(items.length>128)guard(t,'单个物理世界最多 128 个刚体。');
+      const dt=range3(gameSeconds(duration,t),0,.5,t);vec3(g,t);range3(integer(sub,t),1,32,t);range3(drag,0,100,t);
+      const bs=items.map(o=>load(o,t)),events=new Map(),h=dt/sub,decay=Math.exp(-drag*h);
+      vm.cost(sub*(bs.length*6+bs.length*bs.length*2),t);
+      for(let k=0;k<sub;k++){
+        for(const a of bs)if(a.w){
+          a.v=scale3(add3(a.v,scale3(g,h)),decay);a.p=add3(a.p,scale3(a.v,h));
+        }
+        for(let pass=0;pass<3;pass++)for(let i=0;i<bs.length;i++)for(let j=i+1;j<bs.length;j++){
+          const a=bs[i],b=bs[j];if(!a.w&&!b.w)continue;
+          const c=contact(a,b);if(!c)continue;
+          const impulse=dt?solve(a,b,c):0,key=i*128+j;
+          const prev=events.get(key);
+          if(!prev||prev.fields.get('冲量')<impulse)events.set(key,futureRecord({甲:i,乙:j,法线:c.n,深度:c.depth,冲量:impulse,感应:a.sensor||b.sensor}));
+        }
+      }
+      return futureRecord({物体:bs.map(x=>store(x,t)),碰撞:[...events.values()]});
+    },5);
+    def('射线检测 raycast3',3,([items,origin,dir,limit=1e9],t)=>{
+      vec3(origin,t);const d=unit3(vec3(dir,t),t);range3(limit,0,1e12,t);vm.cost(12*list(items,t).length,t);
+      let best=null;
+      for(let i=0;i<items.length;i++){
+        const a=load(items[i],t),o=sub3(origin,a.p);
+        let near=0,far=limit;
+        if(typeof a.size==='number'){
+          const b=dot3(o,d),s=b*b-dot3(o,o)+a.size*a.size;if(s<0)continue;
+          const q=Math.sqrt(s);near=Math.max(0,-b-q);far=Math.min(limit,-b+q);
+        }else for(let k=0;k<3;k++){
+          const r=a.size[k]*.5;
+          if(Math.abs(d[k])<1e-12){if(Math.abs(o[k])>r){far=-1;break;}continue;}
+          const l=(-r-o[k])/d[k],h=(r-o[k])/d[k];
+          near=Math.max(near,Math.min(l,h));far=Math.min(far,Math.max(l,h));
+        }
+        if(near>far||(best&&near>=limit))continue;
+        limit=near;best=futureRecord({编号:i,距离:near,位置:add3(origin,scale3(d,near))});
+      }
+      return best;
+    },4);
+  }
+  /* --- END DYNAMICS --- */
+  /* --- GAME --- */
+  // Host-independent protocol. Only confirmed frames are allowed to emit effects.
+  function installGame(vm,def){
+    const zero=[0,0,0];
+    function visible(t){
+      if(vm.tx||vm.checking||vm.viewMode||!vm.inFrame)fail(t,'三维绘图、游戏按钮和声音只能放在游戏或每帧逻辑中，不能放进预演。');
+    }
+    function color(x,t){
+      if(!/^#[\da-f]{6}$/i.test(string(x,t)))fail(t,'三维颜色使用六位十六进制，例如 "#ff815d"。');
+      return x;
+    }
+    function emit(name,args,t,triangles=0){
+      visible(t);
+      if(!vm.scene3||vm.overlay3)fail(t,'请先用 场景3D 设置相机，并把二维界面画在三维场景之后。');
+      if(++vm.shapes>4000||(vm.faces3+=triangles)>48000)guard(t,'每帧最多 4000 次绘图、48000 个三角形。');
+      vm.cost(triangles,t);vm.drawing=true;vm.draw?.emit(name,args);return null;
+    }
+    def('场景3D scene3',3,([eye,aim,fov,top='#112750',haze='#fbd4ad',distance=300],t)=>{
+      visible(t);if(vm.scene3)fail(t,'每帧只能定义一次场景3D。');
+      const f=unit3(sub3(vec3(aim,t),vec3(eye,t)),t),r=unit3(cross3(Math.abs(f[1])>.99999?[0,0,-1]:[0,1,0],f),t);
+      const focal=240/Math.tan(range3(fov,10,150,t)*Math.PI/360);
+      vm.scene3={eye,f,r,u:cross3(f,r),focal};
+      return emit('scene3',[vm.scene3,color(top,t),color(haze,t),range3(distance,1,5000,t)],t);
+    },6);
+    def('远景结束 endBackdrop3',0,(_,t)=>{
+      visible(t);
+      if(vm.depth3||vm.backdrop3)fail(t,'远景结束需在根坐标下调用，每帧至多一次。');
+      vm.backdrop3=true;return emit('backdrop3',[],t);
+    });
+    def('投影3D project3',1,([v],t)=>{
+      const c=vm.scene3;if(!c)fail(t,'需要先设置场景3D。');
+      const d=sub3(vec3(v,t),c.eye),z=dot3(d,c.f);
+      return z<.1?null:[360+c.focal*dot3(d,c.r)/z,240-c.focal*dot3(d,c.u)/z,z];
+    });
+    def('光源3D light3',1,([v,col='#ffffff',ambient=.45,power=.65],t)=>
+      emit('light3',[unit3(vec3(v,t),t),color(col,t),range3(ambient,0,2,t),range3(power,0,4,t)],t),4);
+    def('日轮3D sun3',3,([v,r,col],t)=>emit('sun3',[unit3(vec3(v,t),t),range3(r,1,400,t),color(col,t)],t));
+    function sizes(s,t){vec3(s,t).forEach(n=>range3(n,1e-6,1e6,t));return s;}
+    def('进入局部 push3',1,([p,r=zero,s=[1,1,1]],t)=>{
+      if(++vm.depth3>32)guard(t,'局部坐标嵌套最多 32 层。');
+      return emit('push3',[vec3(p,t),vec3(r,t),sizes(s,t)],t);
+    },3);
+    def('退出局部 pop3',0,(_,t)=>{
+      if(!vm.depth3)fail(t,'没有可退出的局部坐标。');
+      vm.depth3--;return emit('pop3',[],t);
+    });
+    const intensity=(k,t)=>range3(k,0,1,t);
+    def('方块3D box3',3,([p,s,c,r=zero,e=0],t)=>emit('box3',[vec3(p,t),sizes(s,t),color(c,t),vec3(r,t),intensity(e,t)],t,12),5);
+    def('球体3D sphere3',3,([p,d,c,e=0],t)=>{
+      const s=range3(d,1e-6,1e6,t);
+      return emit('sphere3',[vec3(p,t),[s,s,s],color(c,t),zero,intensity(e,t)],t,168);
+    },4);
+    def('圆柱3D cylinder3',4,([p,d,h,c,r=zero,e=0],t)=>{
+      return emit('cylinder3',[vec3(p,t),sizes([d,h,d],t),color(c,t),vec3(r,t),intensity(e,t)],t,48);
+    },6);
+    def('四边形3D face3',5,([a,b,c,d,col,e=0],t)=>
+      emit('face3',[[a,b,c,d].map(x=>vec3(x,t)),color(col,t),intensity(e,t)],t,2),6);
+    def('网格3D mesh3',3,([v,f,col,e=0],t)=>{
+      if(list(v,t).length<3||!list(f,t).length||f.length%3)fail(t,'网格需要顶点和每三个一组的三角形下标。');
+      vm.cost(v.length*3+f.length,t);v.forEach(a=>vec3(a,t));f.forEach(i=>range3(integer(i,t),0,v.length-1,t));
+      return emit('mesh3',[v,f,color(col,t),intensity(e,t)],t,f.length/3);
+    },4);
+    function hits(points,x,y,w,h,t){
+      number(x,t);number(y,t);range3(w,0,1e6,t);range3(h,0,1e6,t);
+      return points.some(p=>p.x>=x&&p.x<x+w&&p.y>=y&&p.y<y+h);
+    }
+    def('触区 heldIn',4,([x,y,w,h],t)=>hits(vm.touches,x,y,w,h,t));
+    def('点中 tappedIn',4,([x,y,w,h],t)=>hits(vm.taps,x,y,w,h,t));
+    def('触点 touches',0,()=>vm.touches.map(p=>futureRecord({编号:p.id,横:p.x,纵:p.y})));
+    def('摇杆 stick',3,([x,y,r],t)=>{
+      number(x,t);number(y,t);range3(r,.01,1e6,t);
+      for(const p of vm.touches){
+        const a=(p.x-x)/r,b=(p.y-y)/r,d=Math.hypot(a,b);
+        if(d<=1.6)return [a/Math.max(1,d),b/Math.max(1,d)];
+      }
+      return [0,0];
+    });
+    def('游戏按钮 gameButton',5,([title,x,y,w,h,bg='#26495e',ink='#ffffff',fs=18],t)=>{
+      visible(t);string(title,t);range3(fs,1,256,t);
+      const hit=hits(vm.taps,x,y,w,h,t);
+      const paint=(name,args)=>vm.call(vm.base.vars.get(name).value,args,t);
+      paint('矩形',[x,y,w,h,bg,Math.min(w/2,h/2,10)]);
+      if(hits(vm.touches,x,y,w,h,t))paint('矩形',[x,y,w,h,'#ffffff25',Math.min(w/2,h/2,10)]);
+      paint('文字',[title,x+w/2,y+h/2,fs,ink]);return hit;
+    },8);
+    const waves=new Map([['正弦','sine'],['方波','square'],['三角','triangle'],['锯齿','sawtooth'],['噪声','noise']]);
+    function sound(kind,id,hz,end,len,wave,gain,pan,t){
+      visible(t);const type=waves.get(wave)||wave;
+      if(![...waves.values()].includes(type))fail(t,'声音波形应为正弦、方波、三角、锯齿或噪声。');
+      range3(hz,16,16000,t);range3(end,16,16000,t);range3(gain,0,1,t);range3(pan,-1,1,t);
+      if(string(id,t).length>80||++vm.sounds3>24)guard(t,'音轨名称最多 80 字，每帧最多 24 次声音指令。');
+      if(!vm.muted)vm.opts.sound?.(kind,id,hz,end,len,type,gain,pan);return null;
+    }
+    def('音轨 trackSound',2,([id,hz,wave='正弦',gain=.2,pan=0],t)=>sound('track',id,hz,hz,0,wave,gain,pan,t),5);
+    def('音效 soundEffect',3,([hz,end,dt,wave='正弦',gain=.32,pan=0],t)=>sound('effect','',hz,end,range3(gameSeconds(dt,t),.01,5,t),wave,gain,pan,t),6);
+    def('乐段 sequenceSound',3,([id,notes,tempo,wave='三角',gain=.2,pan=0,clock=vm.totalTime],t)=>{
+      range3(tempo,16,800,t);range3(clock,0,1e10,t);
+      if(!list(notes,t).length||notes.length>512)fail(t,'乐段需要 1 至 512 个频率，休止写 0。');
+      vm.cost(notes.length,t);for(const note of notes)if(note!==0)range3(note,16,16000,t);
+      const beat=clock*tempo/60,n=notes[Math.floor(beat)%notes.length];
+      return sound('track',id,n||220,n||220,0,wave,range3(gain,0,1,t)*(n?Math.min(1,5*(1-beat%1)):0),pan,t);
+    },7);
+  }
+  /* --- END GAME --- */
   /* --- FUTURE --- */
   // Native time branches. The parser keeps all new words contextual.
   function readFuture(a,t,wrapper=false) {
@@ -1221,7 +1498,7 @@
     const ratio=f.byCount?integer(horizon,t):seconds(horizon)/dt,n=Math.round(ratio);
     if(!Number.isFinite(ratio)||Math.abs(ratio-n)>1e-9||n<1||n>256||n*f.plans.length>1024)
       fail(t,'推演时长须为步长的整数倍，每个方案 1 至 256 步，合计最多 1024 步。');
-    finite(vm.totalTime+n*dt,t);
+    finite(vm.base.vars.get('时间').value+n*dt,t);
     const seed=vm.seed,outer=vm.tx,active=vm.active,checking=vm.checking;
     const clock=['时间','time','间隔','dt'].map(k=>vm.base.vars.get(k));
     const saved=clock.map(x=>x.value);
@@ -1256,7 +1533,7 @@
       try{
         for(i=1;i<=n;i++){
           vm.cost(5,t);
-          clock[0].value=clock[1].value=vm.totalTime+i*dt;
+          clock[0].value=clock[1].value=saved[0]+i*dt;
           clock[2].value=clock[3].value=dt;
           plan.run(i);if(f.common)f.common(i);
           const observation=f.watch?read(()=>f.watch(i)):null;
@@ -2110,7 +2387,7 @@
   let builtins;
   function builtinNames(){
     if(!builtins){
-      const mock={base:new Env(),width:720,height:480,totalTime:0,frameCount:0};
+      const mock={points:Runtime.prototype.points,base:new Env(),width:720,height:480,totalTime:0,frameCount:0};
       install(mock);Runtime.prototype.input.call(mock,0,{});
       builtins=new Set(mock.base.vars.keys());
     }
@@ -3054,7 +3331,7 @@
           if(observe)changes.push(v);
         };
         const opts={seed:s.seed??17,params:s.params||{},view:s.view,state:s.state,input:s.input,
-          draw:{emit:push,clear(){frameOps=0;if(observe)changes.push(['clear']);}},tone:(...v)=>push('sound',v)};
+          draw:{emit:push,clear(){frameOps=0;if(observe)changes.push(['clear']);}},tone:(...v)=>push('sound',v),sound:(...v)=>push('audio3',v)};
         try{
           const v=new Runtime(program,opts);
           const snap=()=>{if(observe)changes.push(['step',v.current?.kind||'',v.snapshot(),v.output.slice(),v.ui,v.rev]);};
@@ -3062,7 +3339,7 @@
           for(const a of s.steps||[]){
             if('tick'in a){
               if(!v.animated)throw Error('当前入口不能执行帧回放。');
-              for(let k=0;k<a.tick;k++)v.frame(a.dt??1/60,{...a.pointer,tap:!!a.pointer?.tap&&!k});
+              for(let k=0;k<a.tick;k++)v.frame(a.dt??1/60,{...a.pointer,taps:k?[]:a.pointer?.taps,tap:!!a.pointer?.tap&&!k});
             }else if('event'in a){
               const id=typeof a.event==='string'?lookup(v.ui,a.event):a.event;
               let failure=null;

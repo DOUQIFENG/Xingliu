@@ -131,7 +131,10 @@ test('workbench boots, preview, change memory, undo, redo, compile, error and re
  assert.equal(get('error').hidden,true);assert.equal(get('out').textContent,'1.25秒');
  get('examples').click();assert.equal(get('modal').children.length,18);
  get('modal').children[6].click();assert.equal(get('trace').children.length,3);
- get('guide').click();assert.equal(get('modal').children.length,12);
+ get('guide').click();assert.equal(get('modal').children.length,15);
+ const last=get('modal').children.slice(-3);
+ assert.deepEqual(last.map(el=>el.children[0].textContent.slice(3)),['三维场景','物理步进','触控和声音']);
+ for(const el of last)require('../engine').run(el.children[2].textContent).frame(.02);
 });
 test('new project templates run; standalone code checked with Node parser',()=>{
  const html=path.join(dir,'studio.html');run('build.js',html);

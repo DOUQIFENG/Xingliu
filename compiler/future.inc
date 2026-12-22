@@ -92,7 +92,7 @@
     const ratio=f.byCount?integer(horizon,t):seconds(horizon)/dt,n=Math.round(ratio);
     if(!Number.isFinite(ratio)||Math.abs(ratio-n)>1e-9||n<1||n>256||n*f.plans.length>1024)
       fail(t,'推演时长须为步长的整数倍，每个方案 1 至 256 步，合计最多 1024 步。');
-    finite(vm.totalTime+n*dt,t);
+    finite(vm.base.vars.get('时间').value+n*dt,t);
     const seed=vm.seed,outer=vm.tx,active=vm.active,checking=vm.checking;
     const clock=['时间','time','间隔','dt'].map(k=>vm.base.vars.get(k));
     const saved=clock.map(x=>x.value);
@@ -127,7 +127,7 @@
       try{
         for(i=1;i<=n;i++){
           vm.cost(5,t);
-          clock[0].value=clock[1].value=vm.totalTime+i*dt;
+          clock[0].value=clock[1].value=saved[0]+i*dt;
           clock[2].value=clock[3].value=dt;
           plan.run(i);if(f.common)f.common(i);
           const observation=f.watch?read(()=>f.watch(i)):null;

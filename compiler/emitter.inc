@@ -182,7 +182,7 @@
   let builtins;
   function builtinNames(){
     if(!builtins){
-      const mock={base:new Env(),width:720,height:480,totalTime:0,frameCount:0};
+      const mock={points:Runtime.prototype.points,base:new Env(),width:720,height:480,totalTime:0,frameCount:0};
       install(mock);Runtime.prototype.input.call(mock,0,{});
       builtins=new Set(mock.base.vars.keys());
     }

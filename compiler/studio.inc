@@ -413,7 +413,7 @@
           if(observe)changes.push(v);
         };
         const opts={seed:s.seed??17,params:s.params||{},view:s.view,state:s.state,input:s.input,
-          draw:{emit:push,clear(){frameOps=0;if(observe)changes.push(['clear']);}},tone:(...v)=>push('sound',v)};
+          draw:{emit:push,clear(){frameOps=0;if(observe)changes.push(['clear']);}},tone:(...v)=>push('sound',v),sound:(...v)=>push('audio3',v)};
         try{
           const v=new Runtime(program,opts);
           const snap=()=>{if(observe)changes.push(['step',v.current?.kind||'',v.snapshot(),v.output.slice(),v.ui,v.rev]);};
@@ -421,7 +421,7 @@
           for(const a of s.steps||[]){
             if('tick'in a){
               if(!v.animated)throw Error('当前入口不能执行帧回放。');
-              for(let k=0;k<a.tick;k++)v.frame(a.dt??1/60,{...a.pointer,tap:!!a.pointer?.tap&&!k});
+              for(let k=0;k<a.tick;k++)v.frame(a.dt??1/60,{...a.pointer,taps:k?[]:a.pointer?.taps,tap:!!a.pointer?.tap&&!k});
             }else if('event'in a){
               const id=typeof a.event==='string'?lookup(v.ui,a.event):a.event;
               let failure=null;
