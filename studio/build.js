@@ -14,7 +14,7 @@ const html=read('studio/index.html').replace(/\/\*@(\w+)@\*\//g,(_,key)=>{
   if(!map[key]||/<\/script/i.test(map[key]))throw Error(key+' 无法内联');
   return map[key];
 });
-const out=process.argv[2]||file('dist/Xingliu-0.9.html');
+const out=process.argv[2]||file('dist/Xingliu-0.10.html');
 fs.writeFileSync(out,html);
-console.log('星流 0.9 · 项目工作台',Buffer.byteLength(html),'bytes');
+console.log('星流 0.10 · 项目工作台',Buffer.byteLength(html),'bytes');
 if(!process.argv[2])fs.writeFileSync(file('index.html'),html);

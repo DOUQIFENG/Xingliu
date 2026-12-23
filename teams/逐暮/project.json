@@ -1,8 +1,8 @@
 {
   "name":"逐暮",
   "demo":"race",
-  "description":"三条赛道，三种赛制。星流编写赛车动力、对手预演、模型、界面、乐段和触控。横屏体验，默认自动油门。",
-  "files":["驾驶.xing","车身.xing","赛道.xing","比赛.xing"],
+  "description":"点「预判练习」对比四条路线，跑一秒后再回到同一时刻。候选方向与评分规则写在预判.xing。",
+  "files":["驾驶.xing","车身.xing","赛道.xing","预判.xing","比赛.xing"],
   "trials":[
     {"name":"初始显示车库","view":"game","expect":{"values":{"界面":0,"里程":0}}},
     {"name":"点选雨夜","view":"game","steps":[{"tick":1,"pointer":{"x":66,"y":220,"tap":true}}],"expect":{"values":{"线路":1}}},

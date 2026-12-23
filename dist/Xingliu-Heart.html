@@ -37,14 +37,14 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
 <div role="alert" id="error"></div>
 <noscript>请用启用 JavaScript 的浏览器打开。</noscript>
 </main>
-<script>/* 星流 Xingliu 0.9.0 | independent lexer, parser and interpreter | no dependencies */
+<script>/* 星流 Xingliu 0.10.0 | independent lexer, parser and interpreter | no dependencies */
 (function (root, factory) {
   'use strict';
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Xingliu = factory();
 })(globalThis, function () {
   'use strict';
-  const VERSION = '0.9.0';
+  const VERSION = '0.10.0';
   const own = (obj,k) => Object.prototype.hasOwnProperty.call(obj,k);
   const MAX_LIST = 12000, MAX_TEXT = 64000, MAX_SOURCE = 100000;
   class XingError extends Error {
@@ -586,6 +586,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       this.memory=new Map();this.undoStack=[];this.redoStack=[];this.tx=null;this.checking=false;
       this.ui=null;this.views=program.surfaces.map(s=>({kind:s.kind,name:s.name}));this.current=null;this.nodes=null;this.events=[];
       this.viewMode=false;this.rev=0;this.parameters=[];this.output=[];this.trace=[];this.frameCount=0;
+      this.marks=new Map();this.returnData=null;this.snapshotWeights=new WeakMap();this.pendingMark=null;this.pendingJump=null;
       this.fixedTime=this.fixedRest=this.fixedTicks=0;this.inFrame=this.fixedBusy=this.fixedUsed=false;
       this.stack=0;this.totalTime=0;this.drawing=false;this.active={line:1,col:1};
       this.resetBudget();install(this);
@@ -686,6 +687,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     select(kind){
       const target=this.program.surfaces.find(s=>s.kind===surfaceNames[kind]);
       if(!target)fail(this.active,'这个程序没有「'+kind+'」入口。');
+      this.marks=new Map();this.returnData=null;
       this.current=target;this.ui=null;this.events=[];this.frameCount=0;this.totalTime=this.fixedTime=this.fixedRest=this.fixedTicks=0;this.input(0,{});
       this.drawing=false;if(this.visual)this.render();
       return this;
@@ -746,12 +748,37 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       for(const [p,v] of pending){p.value=v;this.main.vars.get(p.name).value=v;}
       return this;
     }
-    checkpoint(){
+    // Immutable game values can be counted without building an encoded copy.
+    // Reuse the measured weight when a large top-level value is unchanged.
+    measureState(values){
+      let n=0,chars=0;
+      const cache=this.snapshotWeights;
+      function walk(x,depth){
+        if(++n>30000||depth>48)guard({},'记忆数据太大或嵌套太深。');
+        if(typeof x==='string'){chars+=x.length;if(chars>400000)guard({},'记忆文本过长。');}
+        else if(x instanceof Record){for(const v of x.fields.values())walk(v,depth+1);}
+        else if(Array.isArray(x)){for(const v of x)walk(v,depth+1);}
+        else if(x!==null&&typeof x!=='number'&&typeof x!=='boolean'&&!(x instanceof Q))fail({},'记忆不能保存函数。');
+      }
+      for(const value of values){
+        if(!Array.isArray(value)&&!(value instanceof Record)){walk(value,0);continue;}
+        const weight=cache.get(value);
+        if(weight){
+          n+=weight.n;chars+=weight.chars;
+          if(n>30000)guard({},'记忆数据太大或嵌套太深。');
+          if(chars>400000)guard({},'记忆文本过长。');
+        }else{
+          const a=n,b=chars;
+          walk(value,0);
+          if(n-a>64)cache.set(value,{n:n-a,chars:chars-b});
+        }
+      }
+    }
+    checkpoint(includeMarks=true){
       if(!this.rewindable)fail({},'当前程序不能建立帧快照。');
       const values=this.dynamic.map(([,s])=>s.value);
-      const tally={n:0};
-      for(const value of values)encode(value,{},tally);
-      return {fixedTime:this.fixedTime,fixedRest:this.fixedRest,fixedTicks:this.fixedTicks,future:this.lastFuture,program:this.program,constants:this.constants,time:this.totalTime,frame:this.frameCount,seed:this.seed,values,
+      this.measureState(values);
+      return {returnData:includeMarks?this.returnData:null,marks:includeMarks?this.marks:null,fixedTime:this.fixedTime,fixedRest:this.fixedRest,fixedTicks:this.fixedTicks,future:this.lastFuture,program:this.program,constants:this.constants,time:this.totalTime,frame:this.frameCount,seed:this.seed,values,
         params:Object.fromEntries(this.parameters.map(p=>[p.name,p.value]))};
     }
     restore(s){
@@ -761,6 +788,8 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
         this.constants=s.constants;this.stable.forEach(([,slot],i)=>slot.value=s.constants[i]);
       }
       this.dynamic.forEach(([,slot],i)=>slot.value=s.values[i]);
+      this.marks=s.marks||new Map();this.returnData=s.returnData??null;this.pendingMark=this.pendingJump=null;
+      this.undoStack.length=this.redoStack.length=0;
       this.fixedTime=s.fixedTime;this.fixedRest=s.fixedRest;this.fixedTicks=s.fixedTicks;
       this.totalTime=s.time;this.frameCount=s.frame;this.seed=s.seed;this.lastFuture=s.future||null;
       this.input(0,{});this.history.length=0;
@@ -784,7 +813,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     }
     get animated(){return !!this.program.frame||this.current?.kind==='game';}
     get visual(){return this.current?.kind==='app'||this.current?.kind==='web';}
-    resetBudget(){this.budget=this.opts.budget||250000;this.bytes=2500000;this.outSize=0;this.shapes=0;this.tones=0;}
+    resetBudget(){this.budget=this.opts.budget||250000;this.choiceBudget=0;this.bytes=2500000;this.outSize=0;this.shapes=0;this.tones=0;}
     protect(run){try{return run();}catch(e){throw safeError(e,this.active);}}
     cost(n,t){this.budget-=n;if(this.budget<0)guard(t,'这次执行超过了运算上限。');}
     text(str,t){this.bytes-=str.length;if(this.bytes<0)guard(t,'这次生成的文字太多了。');return textLimit(str,t);}
@@ -819,15 +848,29 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
         }catch(err){this.track=0;this.history.length=0;this.historyError=err.message;}
       }
       this.resetBudget();this.output=this.startOutput.slice();this.outSize=this.startSize;this.trace=this.startTrace.slice();
+      // Bounded extra work for sampled trajectories. A caller's limit always wins.
+      this.choiceBudget=this.opts.budget?0:850000;
       this.totalTime+=Math.max(0,Math.min(.1,dt));this.frameCount++;this.input(Math.max(0,Math.min(.1,dt)),p);
       if(this.draw?.clear)this.draw.clear();
+      this.pendingMark=this.pendingJump=null;
       this.fixedUsed=false;this.inFrame=true;this.scene3=null;this.overlay3=this.backdrop3=false;
       this.depth3=this.faces3=this.sounds3=0;
       try{
         this.protect(()=>this.tick?this.tick():this.exec((this.current||this.program.frame).body,new Env(this.main)));
         if(this.depth3)fail(this.active,'局部坐标缺少 退出局部()。');
         this.draw?.finish?.();
-      }finally{this.inFrame=false;}
+        // One command, one completed frame. A failed frame never changes marks.
+        this.returnData=null;
+        if(this.pendingMark!==null){
+          const next=new Map(this.marks);
+          next.set(this.pendingMark,this.checkpoint(false));this.marks=next;
+        }else if(this.pendingJump!==null){
+          const {name,data}=this.pendingJump;
+          const snap=this.marks.get(name);
+          const past=new Map([...this.marks].filter(([,s])=>s.frame<=snap.frame));
+          this.restore(snap);this.marks=past;this.returnData=data;
+        }
+      }finally{this.inFrame=false;this.choiceBudget=0;}
       return this;
     }
     exec(body,e){
@@ -1342,8 +1385,34 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
   // Host-independent protocol. Only confirmed frames are allowed to emit effects.
   function installGame(vm,def){
     const zero=[0,0,0];
+    const label=(name,t)=>{
+      if(!string(name,t).trim()||name.length>64)fail(t,'时刻名需要 1 到 64 个字符。');
+      return name;
+    };
+    def('支持时刻 canMarkTime',0,()=>!!vm.rewindable);
+    def('已有时刻 hasMoment',1,([name],t)=>vm.marks.has(label(name,t)));
+    def('回溯数据 returnData',0,()=>vm.returnData);
+    function request(name,t,save,data=null){
+      visible(t);label(name,t);
+      if(vm.fixedBusy)fail(t,'请在定步更新结束后操作时刻。');
+      if(!vm.rewindable)fail(t,'时刻需要能建立快照的单入口游戏，请先判断 支持时刻()。');
+      if(vm.pendingMark!==null||vm.pendingJump!==null)fail(t,'一帧只能保存或返回一个时刻。');
+      if(save){
+        if(!vm.marks.has(name)&&vm.marks.size>=8)guard(t,'最多保留 8 个命名时刻。重用同名时刻可以更新它。');
+        vm.pendingMark=name;
+      }else{
+        if(!vm.marks.has(name))return false;
+        const count={n:0};
+        encode(data,t,count);
+        if(count.n>1024||count.chars>16384)guard(t,'回溯数据最多 1024 个值和 16384 个字符。');
+        vm.cost(count.n,t);vm.pendingJump={name,data};
+      }
+      return true;
+    }
+    def('保存时刻 markTime',1,([name],t)=>request(name,t,true));
+    def('回到时刻 returnTo',1,([name,data],t)=>request(name,t,false,data),2);
     function visible(t){
-      if(vm.tx||vm.checking||vm.viewMode||!vm.inFrame)fail(t,'三维绘图、游戏按钮和声音只能放在游戏或每帧逻辑中，不能放进预演。');
+      if(vm.tx||vm.checking||vm.viewMode||!vm.inFrame)fail(t,'三维绘图、时刻、游戏按钮和声音只能放在游戏或每帧逻辑中，不能放进预演。');
     }
     function color(x,t){
       if(!/^#[\da-f]{6}$/i.test(string(x,t)))fail(t,'三维颜色使用六位十六进制，例如 "#ff815d"。');
@@ -1451,11 +1520,20 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     if(byCount)a.i++;
     const interval=a.eat('step')?a.expr():null;
     const plans=[],rules=[],ranks=[];
-    let common=null,watch=null,mode=null;
+    let common=null,watch=null,mode=null,choice=null;
     const word=()=>a.t.k==='id'?a.t.v:'';
     function clause(){
       const start=a.t,k=word();a.i++;
-      if(k==='方案'){
+      if(k==='候选'){
+        if(choice||plans.length)syntax(start,'同一轮推演请使用一个候选列表，或分别写多个方案。');
+        const name=a.name();
+        if(name==='第几步')syntax(start,'候选变量不能叫「第几步」。');
+        a.need('in','候选变量后面需要「在」和列表。');
+        const values=a.expr();
+        choice={name,values,t:start};
+        plans.push({name,body:a.t.k==='{'?a.suite():[],t:start});
+      }else if(k==='方案'){
+        if(choice)syntax(start,'候选列表不能与固定方案混用。');
         const name=a.name();
         if(plans.some(b=>b.name===name))syntax(start,'重复的方案「'+name+'」。');
         let body;
@@ -1484,7 +1562,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
         if(mode)syntax(start,'请只指定一次采用方式。');
         mode=a.name();
         if(!['仅推演','首步','最优未来'].includes(mode))syntax(start,'采用方式可选 仅推演、首步、最优未来。');
-      }else syntax(start,'想象未来中需要方案、每步、始终、保证、观察、优先或采用。');
+      }else syntax(start,'想象未来中需要候选、方案、每步、始终、保证、观察、优先或采用。');
       if(!['nl',';','}'].includes(a.t.k))syntax(a.t,'请把每条推演指令写在单独一行。');
       a.sep();
     }
@@ -1502,7 +1580,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     if(plans.length<1||plans.length>16)syntax(t,'想象未来需要 1 到 16 个方案。');
     if(!ranks.length||ranks.length>8)syntax(t,'请写 1 到 8 条优先条件。');
     if(!mode)syntax(t,'请明确写出「采用 仅推演」「采用 首步」或「采用 最优未来」。');
-    return ast('future',t,{horizon,byCount,interval,plans,common,rules,ranks,watch,mode});
+    return ast('future',t,{horizon,byCount,interval,choice,plans,common,rules,ranks,watch,mode});
   }
   function futureTarget(a,t){
     a.i++;
@@ -1515,16 +1593,39 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     return ast('bind',t,{name,mutable:false,val:ast('fn',t,{name,params,block:false,body})});
   }
   function interpretFuture(vm,s,e){
-    const scope=i=>{const a=new Env(e);a.define('第几步',i,s.t);return a;};
-    const evalAt=x=>x?i=>vm.val(x,scope(i)):null,run=b=>b?i=>vm.exec(b,scope(i)):null;
+    const scope=(i,item)=>{
+      const a=new Env(e);a.define('第几步',i,s.t);
+      if(s.choice)a.define(s.choice.name,item,s.choice.t);
+      return a;
+    };
+    const evalAt=x=>x?(i,c)=>vm.val(x,scope(i,c)):null,run=b=>b?(i,c)=>vm.exec(b,scope(i,c)):null;
     return simulate(vm,s.t,{
       horizon:()=>vm.val(s.horizon,e),byCount:s.byCount,interval:s.interval?()=>vm.val(s.interval,e):null,
+      choice:s.choice?{t:s.choice.t,values:()=>vm.val(s.choice.values,e)}:null,
       mode:s.mode,plans:s.plans.map(b=>({name:b.name,run:run(b.body)})),common:run(s.common),
       watch:evalAt(s.watch),rules:s.rules.map(b=>({t:b.t,always:b.always,check:evalAt(b.check),msg:evalAt(b.msg)})),
       ranks:s.ranks.map(b=>({t:b.t,max:b.max,label:b.value.op==='id'?b.value.name:'',value:evalAt(b.value)}))
     });
   }
   const futureRecord=obj=>new Record(new Map(Object.entries(obj)));
+  // Evaluate the candidate source once in the enclosing lexical scope.
+  // The selected data is an ordinary Xingliu value, never a host callback.
+  function expandChoices(vm,f,read){
+    if(!f.choice)return f.plans;
+    const {t,values}=f.choice,items=list(read(values),t);
+    if(!items.length||items.length>64)fail(t,'候选需要 1 到 64 项。');
+    const names=new Set(),tally={n:0};
+    const plans=items.map((value,index)=>{
+      encode(value,t,tally);
+      let label=value instanceof Record?value.fields.get('名称'):value;
+      if(typeof label!=='string'&&typeof label!=='number')label=f.plans[0].name+' '+(index+1);
+      let name=String(label).slice(0,72).trim()||'候选 '+(index+1);
+      while(names.has(name))name+='#'+(index+1);
+      names.add(name);
+      return {name,value,index,run:f.plans[0].run};
+    });
+    vm.cost(tally.n,t);return plans;
+  }
   function simulate(vm,t,f){
     if(vm.imagining||vm.checking)fail(t,'想象未来不能嵌套或放在约束检查里。');
     if(vm.viewMode&&!vm.tx&&f.mode!=='仅推演')fail(t,'刷新界面时只能采用 仅推演，请把实际决策放进按钮动作。');
@@ -1534,10 +1635,24 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       return q.n;
     };
     const horizon=read(f.horizon),dt=f.interval?seconds(read(f.interval)):1;
+    const plans=expandChoices(vm,f,read);
     const ratio=f.byCount?integer(horizon,t):seconds(horizon)/dt,n=Math.round(ratio);
-    if(!Number.isFinite(ratio)||Math.abs(ratio-n)>1e-9||n<1||n>256||n*f.plans.length>1024)
+    if(!Number.isFinite(ratio)||Math.abs(ratio-n)>1e-9||n<1||n>256||n*plans.length>1024)
       fail(t,'推演时长须为步长的整数倍，每个方案 1 至 256 步，合计最多 1024 步。');
     finite(vm.base.vars.get('时间').value+n*dt,t);
+    const extra=f.choice?Math.min(vm.choiceBudget,n*plans.length*2200):0;
+    if(!extra)return runPlans(vm,t,f,read,n,plans,dt);
+    // Only the branches may consume this allowance. Preserve the frame's
+    // remaining ordinary budget on success, early rejection and exceptions.
+    const before=vm.budget;
+    vm.budget+=extra;
+    try{return runPlans(vm,t,f,read,n,plans,dt);}
+    finally{
+      const used=Math.min(extra,before+extra-vm.budget);
+      vm.budget-=extra-used;vm.choiceBudget-=used;
+    }
+  }
+  function runPlans(vm,t,f,read,n,plans,dt){
     const seed=vm.seed,outer=vm.tx,active=vm.active,checking=vm.checking;
     const clock=['时间','time','间隔','dt'].map(k=>vm.base.vars.get(k));
     const saved=clock.map(x=>x.value);
@@ -1565,7 +1680,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       }
       return false;
     }
-    for(const plan of f.plans){
+    for(const plan of plans){
       vm.tx=new Map();vm.imagining=true;
       const trail=[];
       let first=null,violation=null,scores=[],i=0;
@@ -1574,8 +1689,8 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
           vm.cost(5,t);
           clock[0].value=clock[1].value=saved[0]+i*dt;
           clock[2].value=clock[3].value=dt;
-          plan.run(i);if(f.common)f.common(i);
-          const observation=f.watch?read(()=>f.watch(i)):null;
+          plan.run(i,plan.value);if(f.common)f.common(i,plan.value);
+          const observation=f.watch?read(()=>f.watch(i,plan.value)):null;
           if(f.watch){
             const before=tally.n;
             encode(observation,t,tally);vm.cost(tally.n-before,t);
@@ -1587,8 +1702,8 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
           }
           for(const r of f.rules){
             if(violation||(!r.always&&i!==n))continue;
-            if(!truth(read(()=>r.check(i)),r.t)){
-              violation={step:i,line:r.t.line,msg:r.msg?string(read(()=>r.msg(i)),r.t):r.always?'未满足过程条件':'未满足终点条件'};
+            if(!truth(read(()=>r.check(i,plan.value)),r.t)){
+              violation={step:i,line:r.t.line,msg:r.msg?string(read(()=>r.msg(i,plan.value)),r.t):r.always?'未满足过程条件':'未满足终点条件'};
             }
           }
           if(violation)break;
@@ -1596,19 +1711,36 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
         }
         if(!violation){
           scores=f.ranks.map(r=>{
-            const value=read(()=>r.value(n));if(!numeric(value))expected(value,r.t,'数值评分');
+            const value=read(()=>r.value(n,plan.value));if(!numeric(value))expected(value,r.t,'数值评分');
             return value;
           });
-          if(better(scores))best={name:plan.name,scores,delta:f.mode==='仅推演'?null:first||take()};
+          if(better(scores))best={name:plan.name,choice:plan.value,index:report.length,scores,delta:f.mode==='仅推演'?null:first||take()};
         }
-        report.push(futureRecord({名称:plan.name,通过:!violation,评分:scores,轨迹:trail,
+        report.push(futureRecord({名称:plan.name,...(f.choice?{候选:plan.value}:{}),通过:!violation,评分:scores,轨迹:trail,
           淘汰步:violation?.step??0,行:violation?.line??0,原因:violation?.msg??''}));
       }catch(e){
         if(e instanceof XingError)e.calls.push({name:'方案 '+plan.name+' · 第 '+Math.min(i,n)+' 步',line:t.line});
         throw e;
       }finally{restore();}
     }
-    const result=futureRecord({按步:f.byCount,优先级:f.ranks.map((r,j)=>(r.max?'最大':'最小')+' '+(r.label||'指标 '+(j+1))),成功:!!best,方案:best?.name??'',方式:f.mode,评分:best?.scores??[],步数:n,
+    // Compare lexicographically with the winner, without rerunning plans.
+    if(f.choice)for(let i=0;i<report.length;i++){
+      const row=report[i].fields;
+      let reason=row.get('原因'),priority=0;
+      if(row.get('通过')){
+        const scores=row.get('评分'),j=scores.findIndex((x,k)=>!equals(x,best.scores[k]));
+        if(i===best.index)reason='选中';
+        else if(j<0)reason='同分，按列表顺序选择';
+        else{
+          priority=j+1;
+          reason='第 '+priority+' 项优先条件，'+(f.ranks[j].max?'需要更大':'需要更小')+
+            '（'+display(scores[j])+' 对 '+display(best.scores[j])+'）';
+        }
+      }
+      row.set('判定',reason);row.set('分歧项',priority);
+    }
+    const selected=f.choice?{候选:best?.choice??null,序号:best?.index??-1}:{};
+    const result=futureRecord({...selected,按步:f.byCount,优先级:f.ranks.map((r,j)=>(r.max?'最大':'最小')+' '+(r.label||'指标 '+(j+1))),成功:!!best,方案:best?.name??'',方式:f.mode,评分:best?.scores??[],步数:n,
       每步秒数:dt,已执行步数:best?.delta?(f.mode==='首步'?1:n):0,分支:report});
     if(best?.delta){
       const delta=best.delta;
@@ -2275,9 +2407,12 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     future(e){
       const point=this.at(e.t),outer=this.locals;
       const horizon=this.expression(e.horizon),interval=e.interval?'()=>('+this.expression(e.interval)+')':'null';
+      const choice=e.choice?'{t:'+this.at(e.choice.t)+',values:()=>('+this.expression(e.choice.values)+')}':'null';
       this.locals=new Map(outer);
-      const i=this.local('第几步',false);
-      const block=b=>b?i+'=>{'+this.block(b,false,new Set(['第几步']))+'}':'null';
+      const step=this.local('第几步',false);
+      const params=e.choice?['第几步',e.choice.name]:['第几步'];
+      const i=e.choice?'('+step+','+this.local(e.choice.name,false)+')':step;
+      const block=b=>b?i+'=>{'+this.block(b,false,new Set(params))+'}':'null';
       const evalAt=x=>x?i+'=>('+this.expression(x)+')':'null';
       const plans=e.plans.map(b=>'{name:'+jsonCode(b.name)+',run:'+block(b.body)+'}');
       const rules=e.rules.map(b=>'{t:'+this.at(b.t)+',always:'+b.always+',check:'+evalAt(b.check)+',msg:'+evalAt(b.msg)+'}');
@@ -2285,7 +2420,7 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
       const extra=',common:'+block(e.common)+',watch:'+evalAt(e.watch);
       this.locals=outer;
       return 'H.simulate(V,'+point+',{horizon:()=>('+horizon+'),byCount:'+e.byCount+',interval:'+interval+
-        ',mode:'+jsonCode(e.mode)+',plans:['+plans.join(',')+'],rules:['+rules.join(',')+'],ranks:['+ranks.join(',')+']'+extra+'})';
+        ',choice:'+choice+',mode:'+jsonCode(e.mode)+',plans:['+plans.join(',')+'],rules:['+rules.join(',')+'],ranks:['+ranks.join(',')+']'+extra+'})';
     }
     expression(e){
       const t=['str','get','call','unary','bin'].includes(e.op)?this.at(e.t):null,v=x=>this.expression(x);
@@ -2535,7 +2670,9 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
     if(template)p=fromTemplate(template,true);
     else{
       p=parse(src,cached);
-      const checked=p.goals?.length>0||!!p.fps||p.cases.length>0||p.laws.length>0||!!p.pending;
+      // FPS is already validated by parse() and is not emitted as an editable
+      // numeric slot. Only declarations with executable checks block reuse.
+      const checked=p.goals?.length>0||p.cases.length>0||p.laws.length>0||!!p.pending;
       if(checked)ica.assertProgram(p);
       try{
         template=makeTemplate(p,src);
@@ -2849,9 +2986,11 @@ button[aria-pressed=true] i{outline:1px solid #fff;outline-offset:5px}
           case 'unary':expr(e.x,env);break;
           case 'future':{
             expr(e.horizon,env);expr(e.interval,env);
-            const step=new Set([...env,'第几步']);
-            for(const plan of e.plans)body(plan.body,new Set(step),new Set(['第几步']));
-            if(e.common)body(e.common,new Set(step),new Set(['第几步']));
+            if(e.choice)expr(e.choice.values,env);
+            const params=e.choice?['第几步',e.choice.name]:['第几步'];
+            const step=new Set([...env,...params]);
+            for(const plan of e.plans)body(plan.body,new Set(step),new Set(params));
+            if(e.common)body(e.common,new Set(step),new Set(params));
             for(const r of e.rules){expr(r.check,step);expr(r.msg,step);}
             for(const r of e.ranks)expr(r.value,step);
             expr(e.watch,step);break;

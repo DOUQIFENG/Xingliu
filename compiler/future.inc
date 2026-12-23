@@ -6,11 +6,20 @@
     if(byCount)a.i++;
     const interval=a.eat('step')?a.expr():null;
     const plans=[],rules=[],ranks=[];
-    let common=null,watch=null,mode=null;
+    let common=null,watch=null,mode=null,choice=null;
     const word=()=>a.t.k==='id'?a.t.v:'';
     function clause(){
       const start=a.t,k=word();a.i++;
-      if(k==='方案'){
+      if(k==='候选'){
+        if(choice||plans.length)syntax(start,'同一轮推演请使用一个候选列表，或分别写多个方案。');
+        const name=a.name();
+        if(name==='第几步')syntax(start,'候选变量不能叫「第几步」。');
+        a.need('in','候选变量后面需要「在」和列表。');
+        const values=a.expr();
+        choice={name,values,t:start};
+        plans.push({name,body:a.t.k==='{'?a.suite():[],t:start});
+      }else if(k==='方案'){
+        if(choice)syntax(start,'候选列表不能与固定方案混用。');
         const name=a.name();
         if(plans.some(b=>b.name===name))syntax(start,'重复的方案「'+name+'」。');
         let body;
@@ -39,7 +48,7 @@
         if(mode)syntax(start,'请只指定一次采用方式。');
         mode=a.name();
         if(!['仅推演','首步','最优未来'].includes(mode))syntax(start,'采用方式可选 仅推演、首步、最优未来。');
-      }else syntax(start,'想象未来中需要方案、每步、始终、保证、观察、优先或采用。');
+      }else syntax(start,'想象未来中需要候选、方案、每步、始终、保证、观察、优先或采用。');
       if(!['nl',';','}'].includes(a.t.k))syntax(a.t,'请把每条推演指令写在单独一行。');
       a.sep();
     }
@@ -57,7 +66,7 @@
     if(plans.length<1||plans.length>16)syntax(t,'想象未来需要 1 到 16 个方案。');
     if(!ranks.length||ranks.length>8)syntax(t,'请写 1 到 8 条优先条件。');
     if(!mode)syntax(t,'请明确写出「采用 仅推演」「采用 首步」或「采用 最优未来」。');
-    return ast('future',t,{horizon,byCount,interval,plans,common,rules,ranks,watch,mode});
+    return ast('future',t,{horizon,byCount,interval,choice,plans,common,rules,ranks,watch,mode});
   }
   function futureTarget(a,t){
     a.i++;
@@ -70,16 +79,39 @@
     return ast('bind',t,{name,mutable:false,val:ast('fn',t,{name,params,block:false,body})});
   }
   function interpretFuture(vm,s,e){
-    const scope=i=>{const a=new Env(e);a.define('第几步',i,s.t);return a;};
-    const evalAt=x=>x?i=>vm.val(x,scope(i)):null,run=b=>b?i=>vm.exec(b,scope(i)):null;
+    const scope=(i,item)=>{
+      const a=new Env(e);a.define('第几步',i,s.t);
+      if(s.choice)a.define(s.choice.name,item,s.choice.t);
+      return a;
+    };
+    const evalAt=x=>x?(i,c)=>vm.val(x,scope(i,c)):null,run=b=>b?(i,c)=>vm.exec(b,scope(i,c)):null;
     return simulate(vm,s.t,{
       horizon:()=>vm.val(s.horizon,e),byCount:s.byCount,interval:s.interval?()=>vm.val(s.interval,e):null,
+      choice:s.choice?{t:s.choice.t,values:()=>vm.val(s.choice.values,e)}:null,
       mode:s.mode,plans:s.plans.map(b=>({name:b.name,run:run(b.body)})),common:run(s.common),
       watch:evalAt(s.watch),rules:s.rules.map(b=>({t:b.t,always:b.always,check:evalAt(b.check),msg:evalAt(b.msg)})),
       ranks:s.ranks.map(b=>({t:b.t,max:b.max,label:b.value.op==='id'?b.value.name:'',value:evalAt(b.value)}))
     });
   }
   const futureRecord=obj=>new Record(new Map(Object.entries(obj)));
+  // Evaluate the candidate source once in the enclosing lexical scope.
+  // The selected data is an ordinary Xingliu value, never a host callback.
+  function expandChoices(vm,f,read){
+    if(!f.choice)return f.plans;
+    const {t,values}=f.choice,items=list(read(values),t);
+    if(!items.length||items.length>64)fail(t,'候选需要 1 到 64 项。');
+    const names=new Set(),tally={n:0};
+    const plans=items.map((value,index)=>{
+      encode(value,t,tally);
+      let label=value instanceof Record?value.fields.get('名称'):value;
+      if(typeof label!=='string'&&typeof label!=='number')label=f.plans[0].name+' '+(index+1);
+      let name=String(label).slice(0,72).trim()||'候选 '+(index+1);
+      while(names.has(name))name+='#'+(index+1);
+      names.add(name);
+      return {name,value,index,run:f.plans[0].run};
+    });
+    vm.cost(tally.n,t);return plans;
+  }
   function simulate(vm,t,f){
     if(vm.imagining||vm.checking)fail(t,'想象未来不能嵌套或放在约束检查里。');
     if(vm.viewMode&&!vm.tx&&f.mode!=='仅推演')fail(t,'刷新界面时只能采用 仅推演，请把实际决策放进按钮动作。');
@@ -89,10 +121,24 @@
       return q.n;
     };
     const horizon=read(f.horizon),dt=f.interval?seconds(read(f.interval)):1;
+    const plans=expandChoices(vm,f,read);
     const ratio=f.byCount?integer(horizon,t):seconds(horizon)/dt,n=Math.round(ratio);
-    if(!Number.isFinite(ratio)||Math.abs(ratio-n)>1e-9||n<1||n>256||n*f.plans.length>1024)
+    if(!Number.isFinite(ratio)||Math.abs(ratio-n)>1e-9||n<1||n>256||n*plans.length>1024)
       fail(t,'推演时长须为步长的整数倍，每个方案 1 至 256 步，合计最多 1024 步。');
     finite(vm.base.vars.get('时间').value+n*dt,t);
+    const extra=f.choice?Math.min(vm.choiceBudget,n*plans.length*2200):0;
+    if(!extra)return runPlans(vm,t,f,read,n,plans,dt);
+    // Only the branches may consume this allowance. Preserve the frame's
+    // remaining ordinary budget on success, early rejection and exceptions.
+    const before=vm.budget;
+    vm.budget+=extra;
+    try{return runPlans(vm,t,f,read,n,plans,dt);}
+    finally{
+      const used=Math.min(extra,before+extra-vm.budget);
+      vm.budget-=extra-used;vm.choiceBudget-=used;
+    }
+  }
+  function runPlans(vm,t,f,read,n,plans,dt){
     const seed=vm.seed,outer=vm.tx,active=vm.active,checking=vm.checking;
     const clock=['时间','time','间隔','dt'].map(k=>vm.base.vars.get(k));
     const saved=clock.map(x=>x.value);
@@ -120,7 +166,7 @@
       }
       return false;
     }
-    for(const plan of f.plans){
+    for(const plan of plans){
       vm.tx=new Map();vm.imagining=true;
       const trail=[];
       let first=null,violation=null,scores=[],i=0;
@@ -129,8 +175,8 @@
           vm.cost(5,t);
           clock[0].value=clock[1].value=saved[0]+i*dt;
           clock[2].value=clock[3].value=dt;
-          plan.run(i);if(f.common)f.common(i);
-          const observation=f.watch?read(()=>f.watch(i)):null;
+          plan.run(i,plan.value);if(f.common)f.common(i,plan.value);
+          const observation=f.watch?read(()=>f.watch(i,plan.value)):null;
           if(f.watch){
             const before=tally.n;
             encode(observation,t,tally);vm.cost(tally.n-before,t);
@@ -142,8 +188,8 @@
           }
           for(const r of f.rules){
             if(violation||(!r.always&&i!==n))continue;
-            if(!truth(read(()=>r.check(i)),r.t)){
-              violation={step:i,line:r.t.line,msg:r.msg?string(read(()=>r.msg(i)),r.t):r.always?'未满足过程条件':'未满足终点条件'};
+            if(!truth(read(()=>r.check(i,plan.value)),r.t)){
+              violation={step:i,line:r.t.line,msg:r.msg?string(read(()=>r.msg(i,plan.value)),r.t):r.always?'未满足过程条件':'未满足终点条件'};
             }
           }
           if(violation)break;
@@ -151,19 +197,36 @@
         }
         if(!violation){
           scores=f.ranks.map(r=>{
-            const value=read(()=>r.value(n));if(!numeric(value))expected(value,r.t,'数值评分');
+            const value=read(()=>r.value(n,plan.value));if(!numeric(value))expected(value,r.t,'数值评分');
             return value;
           });
-          if(better(scores))best={name:plan.name,scores,delta:f.mode==='仅推演'?null:first||take()};
+          if(better(scores))best={name:plan.name,choice:plan.value,index:report.length,scores,delta:f.mode==='仅推演'?null:first||take()};
         }
-        report.push(futureRecord({名称:plan.name,通过:!violation,评分:scores,轨迹:trail,
+        report.push(futureRecord({名称:plan.name,...(f.choice?{候选:plan.value}:{}),通过:!violation,评分:scores,轨迹:trail,
           淘汰步:violation?.step??0,行:violation?.line??0,原因:violation?.msg??''}));
       }catch(e){
         if(e instanceof XingError)e.calls.push({name:'方案 '+plan.name+' · 第 '+Math.min(i,n)+' 步',line:t.line});
         throw e;
       }finally{restore();}
     }
-    const result=futureRecord({按步:f.byCount,优先级:f.ranks.map((r,j)=>(r.max?'最大':'最小')+' '+(r.label||'指标 '+(j+1))),成功:!!best,方案:best?.name??'',方式:f.mode,评分:best?.scores??[],步数:n,
+    // Compare lexicographically with the winner, without rerunning plans.
+    if(f.choice)for(let i=0;i<report.length;i++){
+      const row=report[i].fields;
+      let reason=row.get('原因'),priority=0;
+      if(row.get('通过')){
+        const scores=row.get('评分'),j=scores.findIndex((x,k)=>!equals(x,best.scores[k]));
+        if(i===best.index)reason='选中';
+        else if(j<0)reason='同分，按列表顺序选择';
+        else{
+          priority=j+1;
+          reason='第 '+priority+' 项优先条件，'+(f.ranks[j].max?'需要更大':'需要更小')+
+            '（'+display(scores[j])+' 对 '+display(best.scores[j])+'）';
+        }
+      }
+      row.set('判定',reason);row.set('分歧项',priority);
+    }
+    const selected=f.choice?{候选:best?.choice??null,序号:best?.index??-1}:{};
+    const result=futureRecord({...selected,按步:f.byCount,优先级:f.ranks.map((r,j)=>(r.max?'最大':'最小')+' '+(r.label||'指标 '+(j+1))),成功:!!best,方案:best?.name??'',方式:f.mode,评分:best?.scores??[],步数:n,
       每步秒数:dt,已执行步数:best?.delta?(f.mode==='首步'?1:n):0,分支:report});
     if(best?.delta){
       const delta=best.delta;

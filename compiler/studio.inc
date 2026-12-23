@@ -98,9 +98,11 @@
           case 'unary':expr(e.x,env);break;
           case 'future':{
             expr(e.horizon,env);expr(e.interval,env);
-            const step=new Set([...env,'第几步']);
-            for(const plan of e.plans)body(plan.body,new Set(step),new Set(['第几步']));
-            if(e.common)body(e.common,new Set(step),new Set(['第几步']));
+            if(e.choice)expr(e.choice.values,env);
+            const params=e.choice?['第几步',e.choice.name]:['第几步'];
+            const step=new Set([...env,...params]);
+            for(const plan of e.plans)body(plan.body,new Set(step),new Set(params));
+            if(e.common)body(e.common,new Set(step),new Set(params));
             for(const r of e.rules){expr(r.check,step);expr(r.msg,step);}
             for(const r of e.ranks)expr(r.value,step);
             expr(e.watch,step);break;

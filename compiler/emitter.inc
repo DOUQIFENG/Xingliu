@@ -31,9 +31,12 @@
     future(e){
       const point=this.at(e.t),outer=this.locals;
       const horizon=this.expression(e.horizon),interval=e.interval?'()=>('+this.expression(e.interval)+')':'null';
+      const choice=e.choice?'{t:'+this.at(e.choice.t)+',values:()=>('+this.expression(e.choice.values)+')}':'null';
       this.locals=new Map(outer);
-      const i=this.local('第几步',false);
-      const block=b=>b?i+'=>{'+this.block(b,false,new Set(['第几步']))+'}':'null';
+      const step=this.local('第几步',false);
+      const params=e.choice?['第几步',e.choice.name]:['第几步'];
+      const i=e.choice?'('+step+','+this.local(e.choice.name,false)+')':step;
+      const block=b=>b?i+'=>{'+this.block(b,false,new Set(params))+'}':'null';
       const evalAt=x=>x?i+'=>('+this.expression(x)+')':'null';
       const plans=e.plans.map(b=>'{name:'+jsonCode(b.name)+',run:'+block(b.body)+'}');
       const rules=e.rules.map(b=>'{t:'+this.at(b.t)+',always:'+b.always+',check:'+evalAt(b.check)+',msg:'+evalAt(b.msg)+'}');
@@ -41,7 +44,7 @@
       const extra=',common:'+block(e.common)+',watch:'+evalAt(e.watch);
       this.locals=outer;
       return 'H.simulate(V,'+point+',{horizon:()=>('+horizon+'),byCount:'+e.byCount+',interval:'+interval+
-        ',mode:'+jsonCode(e.mode)+',plans:['+plans.join(',')+'],rules:['+rules.join(',')+'],ranks:['+ranks.join(',')+']'+extra+'})';
+        ',choice:'+choice+',mode:'+jsonCode(e.mode)+',plans:['+plans.join(',')+'],rules:['+rules.join(',')+'],ranks:['+ranks.join(',')+']'+extra+'})';
     }
     expression(e){
       const t=['str','get','call','unary','bin'].includes(e.op)?this.at(e.t):null,v=x=>this.expression(x);
@@ -291,7 +294,9 @@
     if(template)p=fromTemplate(template,true);
     else{
       p=parse(src,cached);
-      const checked=p.goals?.length>0||!!p.fps||p.cases.length>0||p.laws.length>0||!!p.pending;
+      // FPS is already validated by parse() and is not emitted as an editable
+      // numeric slot. Only declarations with executable checks block reuse.
+      const checked=p.goals?.length>0||p.cases.length>0||p.laws.length>0||!!p.pending;
       if(checked)ica.assertProgram(p);
       try{
         template=makeTemplate(p,src);

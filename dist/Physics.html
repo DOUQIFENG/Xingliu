@@ -92,14 +92,14 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
     .immersive #head i,.immersive #head #name,.immersive #head #reset,.immersive #head #play{display:none}
     .immersive #expand{display:block;color:#081625;background:#ffe390;font-weight:650}
     .immersive #head:after{content:'建议横屏体验';flex-basis:100%;text-align:center;color:#a4aec4;margin-top:6px}}
-    </style></head><body><main><div id="stagearea"><header id="head"><i>✦</i><strong id="name">物理试验场</strong><button id="expand">横屏全屏</button><button id="rewind" hidden>回退 3 秒</button><button id="play" hidden>暂停</button><button id="reset">重新运行</button></header><nav class="x-tabs" id="tabs" hidden></nav><article id="surface" hidden></article><canvas id="view" tabindex="0" aria-label="画布" hidden></canvas><p id="perf" style="margin:8px 0;color:#ace7d8;font-size:13px" hidden></p><pre id="out"></pre><pre id="error"></pre><footer id="control"></footer><p id="storage" hidden>浏览器未启用本地存储，关闭后进度可能丢失。</p></div><aside aria-label="决策回放" id="timeline" hidden></aside></main><div role="status" id="warn" hidden></div><script>/* 星流 Xingliu 0.9.0 | independent lexer, parser and interpreter | no dependencies */
+    </style></head><body><main><div id="stagearea"><header id="head"><i>✦</i><strong id="name">物理试验场</strong><button id="expand">横屏全屏</button><button id="rewind" hidden>回退 3 秒</button><button id="play" hidden>暂停</button><button id="reset">重新运行</button></header><nav class="x-tabs" id="tabs" hidden></nav><article id="surface" hidden></article><canvas id="view" tabindex="0" aria-label="画布" hidden></canvas><p id="perf" style="margin:8px 0;color:#ace7d8;font-size:13px" hidden></p><pre id="out"></pre><pre id="error"></pre><footer id="control"></footer><p id="storage" hidden>浏览器未启用本地存储，关闭后进度可能丢失。</p></div><aside aria-label="决策回放" id="timeline" hidden></aside></main><div role="status" id="warn" hidden></div><script>/* 星流 Xingliu 0.10.0 | independent lexer, parser and interpreter | no dependencies */
 (function (root, factory) {
   'use strict';
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Xingliu = factory();
 })(globalThis, function () {
   'use strict';
-  const VERSION = '0.9.0';
+  const VERSION = '0.10.0';
   const own = (obj,k) => Object.prototype.hasOwnProperty.call(obj,k);
   const MAX_LIST = 12000, MAX_TEXT = 64000, MAX_SOURCE = 100000;
   class XingError extends Error {
@@ -641,6 +641,7 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
       this.memory=new Map();this.undoStack=[];this.redoStack=[];this.tx=null;this.checking=false;
       this.ui=null;this.views=program.surfaces.map(s=>({kind:s.kind,name:s.name}));this.current=null;this.nodes=null;this.events=[];
       this.viewMode=false;this.rev=0;this.parameters=[];this.output=[];this.trace=[];this.frameCount=0;
+      this.marks=new Map();this.returnData=null;this.snapshotWeights=new WeakMap();this.pendingMark=null;this.pendingJump=null;
       this.fixedTime=this.fixedRest=this.fixedTicks=0;this.inFrame=this.fixedBusy=this.fixedUsed=false;
       this.stack=0;this.totalTime=0;this.drawing=false;this.active={line:1,col:1};
       this.resetBudget();install(this);
@@ -741,6 +742,7 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
     select(kind){
       const target=this.program.surfaces.find(s=>s.kind===surfaceNames[kind]);
       if(!target)fail(this.active,'这个程序没有「'+kind+'」入口。');
+      this.marks=new Map();this.returnData=null;
       this.current=target;this.ui=null;this.events=[];this.frameCount=0;this.totalTime=this.fixedTime=this.fixedRest=this.fixedTicks=0;this.input(0,{});
       this.drawing=false;if(this.visual)this.render();
       return this;
@@ -801,12 +803,37 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
       for(const [p,v] of pending){p.value=v;this.main.vars.get(p.name).value=v;}
       return this;
     }
-    checkpoint(){
+    // Immutable game values can be counted without building an encoded copy.
+    // Reuse the measured weight when a large top-level value is unchanged.
+    measureState(values){
+      let n=0,chars=0;
+      const cache=this.snapshotWeights;
+      function walk(x,depth){
+        if(++n>30000||depth>48)guard({},'记忆数据太大或嵌套太深。');
+        if(typeof x==='string'){chars+=x.length;if(chars>400000)guard({},'记忆文本过长。');}
+        else if(x instanceof Record){for(const v of x.fields.values())walk(v,depth+1);}
+        else if(Array.isArray(x)){for(const v of x)walk(v,depth+1);}
+        else if(x!==null&&typeof x!=='number'&&typeof x!=='boolean'&&!(x instanceof Q))fail({},'记忆不能保存函数。');
+      }
+      for(const value of values){
+        if(!Array.isArray(value)&&!(value instanceof Record)){walk(value,0);continue;}
+        const weight=cache.get(value);
+        if(weight){
+          n+=weight.n;chars+=weight.chars;
+          if(n>30000)guard({},'记忆数据太大或嵌套太深。');
+          if(chars>400000)guard({},'记忆文本过长。');
+        }else{
+          const a=n,b=chars;
+          walk(value,0);
+          if(n-a>64)cache.set(value,{n:n-a,chars:chars-b});
+        }
+      }
+    }
+    checkpoint(includeMarks=true){
       if(!this.rewindable)fail({},'当前程序不能建立帧快照。');
       const values=this.dynamic.map(([,s])=>s.value);
-      const tally={n:0};
-      for(const value of values)encode(value,{},tally);
-      return {fixedTime:this.fixedTime,fixedRest:this.fixedRest,fixedTicks:this.fixedTicks,future:this.lastFuture,program:this.program,constants:this.constants,time:this.totalTime,frame:this.frameCount,seed:this.seed,values,
+      this.measureState(values);
+      return {returnData:includeMarks?this.returnData:null,marks:includeMarks?this.marks:null,fixedTime:this.fixedTime,fixedRest:this.fixedRest,fixedTicks:this.fixedTicks,future:this.lastFuture,program:this.program,constants:this.constants,time:this.totalTime,frame:this.frameCount,seed:this.seed,values,
         params:Object.fromEntries(this.parameters.map(p=>[p.name,p.value]))};
     }
     restore(s){
@@ -816,6 +843,8 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
         this.constants=s.constants;this.stable.forEach(([,slot],i)=>slot.value=s.constants[i]);
       }
       this.dynamic.forEach(([,slot],i)=>slot.value=s.values[i]);
+      this.marks=s.marks||new Map();this.returnData=s.returnData??null;this.pendingMark=this.pendingJump=null;
+      this.undoStack.length=this.redoStack.length=0;
       this.fixedTime=s.fixedTime;this.fixedRest=s.fixedRest;this.fixedTicks=s.fixedTicks;
       this.totalTime=s.time;this.frameCount=s.frame;this.seed=s.seed;this.lastFuture=s.future||null;
       this.input(0,{});this.history.length=0;
@@ -839,7 +868,7 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
     }
     get animated(){return !!this.program.frame||this.current?.kind==='game';}
     get visual(){return this.current?.kind==='app'||this.current?.kind==='web';}
-    resetBudget(){this.budget=this.opts.budget||250000;this.bytes=2500000;this.outSize=0;this.shapes=0;this.tones=0;}
+    resetBudget(){this.budget=this.opts.budget||250000;this.choiceBudget=0;this.bytes=2500000;this.outSize=0;this.shapes=0;this.tones=0;}
     protect(run){try{return run();}catch(e){throw safeError(e,this.active);}}
     cost(n,t){this.budget-=n;if(this.budget<0)guard(t,'这次执行超过了运算上限。');}
     text(str,t){this.bytes-=str.length;if(this.bytes<0)guard(t,'这次生成的文字太多了。');return textLimit(str,t);}
@@ -874,15 +903,29 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
         }catch(err){this.track=0;this.history.length=0;this.historyError=err.message;}
       }
       this.resetBudget();this.output=this.startOutput.slice();this.outSize=this.startSize;this.trace=this.startTrace.slice();
+      // Bounded extra work for sampled trajectories. A caller's limit always wins.
+      this.choiceBudget=this.opts.budget?0:850000;
       this.totalTime+=Math.max(0,Math.min(.1,dt));this.frameCount++;this.input(Math.max(0,Math.min(.1,dt)),p);
       if(this.draw?.clear)this.draw.clear();
+      this.pendingMark=this.pendingJump=null;
       this.fixedUsed=false;this.inFrame=true;this.scene3=null;this.overlay3=this.backdrop3=false;
       this.depth3=this.faces3=this.sounds3=0;
       try{
         this.protect(()=>this.tick?this.tick():this.exec((this.current||this.program.frame).body,new Env(this.main)));
         if(this.depth3)fail(this.active,'局部坐标缺少 退出局部()。');
         this.draw?.finish?.();
-      }finally{this.inFrame=false;}
+        // One command, one completed frame. A failed frame never changes marks.
+        this.returnData=null;
+        if(this.pendingMark!==null){
+          const next=new Map(this.marks);
+          next.set(this.pendingMark,this.checkpoint(false));this.marks=next;
+        }else if(this.pendingJump!==null){
+          const {name,data}=this.pendingJump;
+          const snap=this.marks.get(name);
+          const past=new Map([...this.marks].filter(([,s])=>s.frame<=snap.frame));
+          this.restore(snap);this.marks=past;this.returnData=data;
+        }
+      }finally{this.inFrame=false;this.choiceBudget=0;}
       return this;
     }
     exec(body,e){
@@ -1397,8 +1440,34 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
   // Host-independent protocol. Only confirmed frames are allowed to emit effects.
   function installGame(vm,def){
     const zero=[0,0,0];
+    const label=(name,t)=>{
+      if(!string(name,t).trim()||name.length>64)fail(t,'时刻名需要 1 到 64 个字符。');
+      return name;
+    };
+    def('支持时刻 canMarkTime',0,()=>!!vm.rewindable);
+    def('已有时刻 hasMoment',1,([name],t)=>vm.marks.has(label(name,t)));
+    def('回溯数据 returnData',0,()=>vm.returnData);
+    function request(name,t,save,data=null){
+      visible(t);label(name,t);
+      if(vm.fixedBusy)fail(t,'请在定步更新结束后操作时刻。');
+      if(!vm.rewindable)fail(t,'时刻需要能建立快照的单入口游戏，请先判断 支持时刻()。');
+      if(vm.pendingMark!==null||vm.pendingJump!==null)fail(t,'一帧只能保存或返回一个时刻。');
+      if(save){
+        if(!vm.marks.has(name)&&vm.marks.size>=8)guard(t,'最多保留 8 个命名时刻。重用同名时刻可以更新它。');
+        vm.pendingMark=name;
+      }else{
+        if(!vm.marks.has(name))return false;
+        const count={n:0};
+        encode(data,t,count);
+        if(count.n>1024||count.chars>16384)guard(t,'回溯数据最多 1024 个值和 16384 个字符。');
+        vm.cost(count.n,t);vm.pendingJump={name,data};
+      }
+      return true;
+    }
+    def('保存时刻 markTime',1,([name],t)=>request(name,t,true));
+    def('回到时刻 returnTo',1,([name,data],t)=>request(name,t,false,data),2);
     function visible(t){
-      if(vm.tx||vm.checking||vm.viewMode||!vm.inFrame)fail(t,'三维绘图、游戏按钮和声音只能放在游戏或每帧逻辑中，不能放进预演。');
+      if(vm.tx||vm.checking||vm.viewMode||!vm.inFrame)fail(t,'三维绘图、时刻、游戏按钮和声音只能放在游戏或每帧逻辑中，不能放进预演。');
     }
     function color(x,t){
       if(!/^#[\da-f]{6}$/i.test(string(x,t)))fail(t,'三维颜色使用六位十六进制，例如 "#ff815d"。');
@@ -1506,11 +1575,20 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
     if(byCount)a.i++;
     const interval=a.eat('step')?a.expr():null;
     const plans=[],rules=[],ranks=[];
-    let common=null,watch=null,mode=null;
+    let common=null,watch=null,mode=null,choice=null;
     const word=()=>a.t.k==='id'?a.t.v:'';
     function clause(){
       const start=a.t,k=word();a.i++;
-      if(k==='方案'){
+      if(k==='候选'){
+        if(choice||plans.length)syntax(start,'同一轮推演请使用一个候选列表，或分别写多个方案。');
+        const name=a.name();
+        if(name==='第几步')syntax(start,'候选变量不能叫「第几步」。');
+        a.need('in','候选变量后面需要「在」和列表。');
+        const values=a.expr();
+        choice={name,values,t:start};
+        plans.push({name,body:a.t.k==='{'?a.suite():[],t:start});
+      }else if(k==='方案'){
+        if(choice)syntax(start,'候选列表不能与固定方案混用。');
         const name=a.name();
         if(plans.some(b=>b.name===name))syntax(start,'重复的方案「'+name+'」。');
         let body;
@@ -1539,7 +1617,7 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
         if(mode)syntax(start,'请只指定一次采用方式。');
         mode=a.name();
         if(!['仅推演','首步','最优未来'].includes(mode))syntax(start,'采用方式可选 仅推演、首步、最优未来。');
-      }else syntax(start,'想象未来中需要方案、每步、始终、保证、观察、优先或采用。');
+      }else syntax(start,'想象未来中需要候选、方案、每步、始终、保证、观察、优先或采用。');
       if(!['nl',';','}'].includes(a.t.k))syntax(a.t,'请把每条推演指令写在单独一行。');
       a.sep();
     }
@@ -1557,7 +1635,7 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
     if(plans.length<1||plans.length>16)syntax(t,'想象未来需要 1 到 16 个方案。');
     if(!ranks.length||ranks.length>8)syntax(t,'请写 1 到 8 条优先条件。');
     if(!mode)syntax(t,'请明确写出「采用 仅推演」「采用 首步」或「采用 最优未来」。');
-    return ast('future',t,{horizon,byCount,interval,plans,common,rules,ranks,watch,mode});
+    return ast('future',t,{horizon,byCount,interval,choice,plans,common,rules,ranks,watch,mode});
   }
   function futureTarget(a,t){
     a.i++;
@@ -1570,16 +1648,39 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
     return ast('bind',t,{name,mutable:false,val:ast('fn',t,{name,params,block:false,body})});
   }
   function interpretFuture(vm,s,e){
-    const scope=i=>{const a=new Env(e);a.define('第几步',i,s.t);return a;};
-    const evalAt=x=>x?i=>vm.val(x,scope(i)):null,run=b=>b?i=>vm.exec(b,scope(i)):null;
+    const scope=(i,item)=>{
+      const a=new Env(e);a.define('第几步',i,s.t);
+      if(s.choice)a.define(s.choice.name,item,s.choice.t);
+      return a;
+    };
+    const evalAt=x=>x?(i,c)=>vm.val(x,scope(i,c)):null,run=b=>b?(i,c)=>vm.exec(b,scope(i,c)):null;
     return simulate(vm,s.t,{
       horizon:()=>vm.val(s.horizon,e),byCount:s.byCount,interval:s.interval?()=>vm.val(s.interval,e):null,
+      choice:s.choice?{t:s.choice.t,values:()=>vm.val(s.choice.values,e)}:null,
       mode:s.mode,plans:s.plans.map(b=>({name:b.name,run:run(b.body)})),common:run(s.common),
       watch:evalAt(s.watch),rules:s.rules.map(b=>({t:b.t,always:b.always,check:evalAt(b.check),msg:evalAt(b.msg)})),
       ranks:s.ranks.map(b=>({t:b.t,max:b.max,label:b.value.op==='id'?b.value.name:'',value:evalAt(b.value)}))
     });
   }
   const futureRecord=obj=>new Record(new Map(Object.entries(obj)));
+  // Evaluate the candidate source once in the enclosing lexical scope.
+  // The selected data is an ordinary Xingliu value, never a host callback.
+  function expandChoices(vm,f,read){
+    if(!f.choice)return f.plans;
+    const {t,values}=f.choice,items=list(read(values),t);
+    if(!items.length||items.length>64)fail(t,'候选需要 1 到 64 项。');
+    const names=new Set(),tally={n:0};
+    const plans=items.map((value,index)=>{
+      encode(value,t,tally);
+      let label=value instanceof Record?value.fields.get('名称'):value;
+      if(typeof label!=='string'&&typeof label!=='number')label=f.plans[0].name+' '+(index+1);
+      let name=String(label).slice(0,72).trim()||'候选 '+(index+1);
+      while(names.has(name))name+='#'+(index+1);
+      names.add(name);
+      return {name,value,index,run:f.plans[0].run};
+    });
+    vm.cost(tally.n,t);return plans;
+  }
   function simulate(vm,t,f){
     if(vm.imagining||vm.checking)fail(t,'想象未来不能嵌套或放在约束检查里。');
     if(vm.viewMode&&!vm.tx&&f.mode!=='仅推演')fail(t,'刷新界面时只能采用 仅推演，请把实际决策放进按钮动作。');
@@ -1589,10 +1690,24 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
       return q.n;
     };
     const horizon=read(f.horizon),dt=f.interval?seconds(read(f.interval)):1;
+    const plans=expandChoices(vm,f,read);
     const ratio=f.byCount?integer(horizon,t):seconds(horizon)/dt,n=Math.round(ratio);
-    if(!Number.isFinite(ratio)||Math.abs(ratio-n)>1e-9||n<1||n>256||n*f.plans.length>1024)
+    if(!Number.isFinite(ratio)||Math.abs(ratio-n)>1e-9||n<1||n>256||n*plans.length>1024)
       fail(t,'推演时长须为步长的整数倍，每个方案 1 至 256 步，合计最多 1024 步。');
     finite(vm.base.vars.get('时间').value+n*dt,t);
+    const extra=f.choice?Math.min(vm.choiceBudget,n*plans.length*2200):0;
+    if(!extra)return runPlans(vm,t,f,read,n,plans,dt);
+    // Only the branches may consume this allowance. Preserve the frame's
+    // remaining ordinary budget on success, early rejection and exceptions.
+    const before=vm.budget;
+    vm.budget+=extra;
+    try{return runPlans(vm,t,f,read,n,plans,dt);}
+    finally{
+      const used=Math.min(extra,before+extra-vm.budget);
+      vm.budget-=extra-used;vm.choiceBudget-=used;
+    }
+  }
+  function runPlans(vm,t,f,read,n,plans,dt){
     const seed=vm.seed,outer=vm.tx,active=vm.active,checking=vm.checking;
     const clock=['时间','time','间隔','dt'].map(k=>vm.base.vars.get(k));
     const saved=clock.map(x=>x.value);
@@ -1620,7 +1735,7 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
       }
       return false;
     }
-    for(const plan of f.plans){
+    for(const plan of plans){
       vm.tx=new Map();vm.imagining=true;
       const trail=[];
       let first=null,violation=null,scores=[],i=0;
@@ -1629,8 +1744,8 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
           vm.cost(5,t);
           clock[0].value=clock[1].value=saved[0]+i*dt;
           clock[2].value=clock[3].value=dt;
-          plan.run(i);if(f.common)f.common(i);
-          const observation=f.watch?read(()=>f.watch(i)):null;
+          plan.run(i,plan.value);if(f.common)f.common(i,plan.value);
+          const observation=f.watch?read(()=>f.watch(i,plan.value)):null;
           if(f.watch){
             const before=tally.n;
             encode(observation,t,tally);vm.cost(tally.n-before,t);
@@ -1642,8 +1757,8 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
           }
           for(const r of f.rules){
             if(violation||(!r.always&&i!==n))continue;
-            if(!truth(read(()=>r.check(i)),r.t)){
-              violation={step:i,line:r.t.line,msg:r.msg?string(read(()=>r.msg(i)),r.t):r.always?'未满足过程条件':'未满足终点条件'};
+            if(!truth(read(()=>r.check(i,plan.value)),r.t)){
+              violation={step:i,line:r.t.line,msg:r.msg?string(read(()=>r.msg(i,plan.value)),r.t):r.always?'未满足过程条件':'未满足终点条件'};
             }
           }
           if(violation)break;
@@ -1651,19 +1766,36 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
         }
         if(!violation){
           scores=f.ranks.map(r=>{
-            const value=read(()=>r.value(n));if(!numeric(value))expected(value,r.t,'数值评分');
+            const value=read(()=>r.value(n,plan.value));if(!numeric(value))expected(value,r.t,'数值评分');
             return value;
           });
-          if(better(scores))best={name:plan.name,scores,delta:f.mode==='仅推演'?null:first||take()};
+          if(better(scores))best={name:plan.name,choice:plan.value,index:report.length,scores,delta:f.mode==='仅推演'?null:first||take()};
         }
-        report.push(futureRecord({名称:plan.name,通过:!violation,评分:scores,轨迹:trail,
+        report.push(futureRecord({名称:plan.name,...(f.choice?{候选:plan.value}:{}),通过:!violation,评分:scores,轨迹:trail,
           淘汰步:violation?.step??0,行:violation?.line??0,原因:violation?.msg??''}));
       }catch(e){
         if(e instanceof XingError)e.calls.push({name:'方案 '+plan.name+' · 第 '+Math.min(i,n)+' 步',line:t.line});
         throw e;
       }finally{restore();}
     }
-    const result=futureRecord({按步:f.byCount,优先级:f.ranks.map((r,j)=>(r.max?'最大':'最小')+' '+(r.label||'指标 '+(j+1))),成功:!!best,方案:best?.name??'',方式:f.mode,评分:best?.scores??[],步数:n,
+    // Compare lexicographically with the winner, without rerunning plans.
+    if(f.choice)for(let i=0;i<report.length;i++){
+      const row=report[i].fields;
+      let reason=row.get('原因'),priority=0;
+      if(row.get('通过')){
+        const scores=row.get('评分'),j=scores.findIndex((x,k)=>!equals(x,best.scores[k]));
+        if(i===best.index)reason='选中';
+        else if(j<0)reason='同分，按列表顺序选择';
+        else{
+          priority=j+1;
+          reason='第 '+priority+' 项优先条件，'+(f.ranks[j].max?'需要更大':'需要更小')+
+            '（'+display(scores[j])+' 对 '+display(best.scores[j])+'）';
+        }
+      }
+      row.set('判定',reason);row.set('分歧项',priority);
+    }
+    const selected=f.choice?{候选:best?.choice??null,序号:best?.index??-1}:{};
+    const result=futureRecord({...selected,按步:f.byCount,优先级:f.ranks.map((r,j)=>(r.max?'最大':'最小')+' '+(r.label||'指标 '+(j+1))),成功:!!best,方案:best?.name??'',方式:f.mode,评分:best?.scores??[],步数:n,
       每步秒数:dt,已执行步数:best?.delta?(f.mode==='首步'?1:n):0,分支:report});
     if(best?.delta){
       const delta=best.delta;
@@ -2330,9 +2462,12 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
     future(e){
       const point=this.at(e.t),outer=this.locals;
       const horizon=this.expression(e.horizon),interval=e.interval?'()=>('+this.expression(e.interval)+')':'null';
+      const choice=e.choice?'{t:'+this.at(e.choice.t)+',values:()=>('+this.expression(e.choice.values)+')}':'null';
       this.locals=new Map(outer);
-      const i=this.local('第几步',false);
-      const block=b=>b?i+'=>{'+this.block(b,false,new Set(['第几步']))+'}':'null';
+      const step=this.local('第几步',false);
+      const params=e.choice?['第几步',e.choice.name]:['第几步'];
+      const i=e.choice?'('+step+','+this.local(e.choice.name,false)+')':step;
+      const block=b=>b?i+'=>{'+this.block(b,false,new Set(params))+'}':'null';
       const evalAt=x=>x?i+'=>('+this.expression(x)+')':'null';
       const plans=e.plans.map(b=>'{name:'+jsonCode(b.name)+',run:'+block(b.body)+'}');
       const rules=e.rules.map(b=>'{t:'+this.at(b.t)+',always:'+b.always+',check:'+evalAt(b.check)+',msg:'+evalAt(b.msg)+'}');
@@ -2340,7 +2475,7 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
       const extra=',common:'+block(e.common)+',watch:'+evalAt(e.watch);
       this.locals=outer;
       return 'H.simulate(V,'+point+',{horizon:()=>('+horizon+'),byCount:'+e.byCount+',interval:'+interval+
-        ',mode:'+jsonCode(e.mode)+',plans:['+plans.join(',')+'],rules:['+rules.join(',')+'],ranks:['+ranks.join(',')+']'+extra+'})';
+        ',choice:'+choice+',mode:'+jsonCode(e.mode)+',plans:['+plans.join(',')+'],rules:['+rules.join(',')+'],ranks:['+ranks.join(',')+']'+extra+'})';
     }
     expression(e){
       const t=['str','get','call','unary','bin'].includes(e.op)?this.at(e.t):null,v=x=>this.expression(x);
@@ -2590,7 +2725,9 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
     if(template)p=fromTemplate(template,true);
     else{
       p=parse(src,cached);
-      const checked=p.goals?.length>0||!!p.fps||p.cases.length>0||p.laws.length>0||!!p.pending;
+      // FPS is already validated by parse() and is not emitted as an editable
+      // numeric slot. Only declarations with executable checks block reuse.
+      const checked=p.goals?.length>0||p.cases.length>0||p.laws.length>0||!!p.pending;
       if(checked)ica.assertProgram(p);
       try{
         template=makeTemplate(p,src);
@@ -2904,9 +3041,11 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
           case 'unary':expr(e.x,env);break;
           case 'future':{
             expr(e.horizon,env);expr(e.interval,env);
-            const step=new Set([...env,'第几步']);
-            for(const plan of e.plans)body(plan.body,new Set(step),new Set(['第几步']));
-            if(e.common)body(e.common,new Set(step),new Set(['第几步']));
+            if(e.choice)expr(e.choice.values,env);
+            const params=e.choice?['第几步',e.choice.name]:['第几步'];
+            const step=new Set([...env,...params]);
+            for(const plan of e.plans)body(plan.body,new Set(step),new Set(params));
+            if(e.common)body(e.common,new Set(step),new Set(params));
             for(const r of e.rules){expr(r.check,step);expr(r.msg,step);}
             for(const r of e.ranks)expr(r.value,step);
             expr(e.watch,step);break;
@@ -4204,7 +4343,7 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
       const r=rows[chosen],header=d.成功?(d.已执行步数?'已采用':'仅推演')+' · '+d.方案:'所有方案均未通过';
       const total=d.按步?d.步数+' 步':fmt(d.每步秒数*d.步数)+' 秒';
       const desc='推演 '+total+'，'+(d.已执行步数?'已执行 '+d.已执行步数+' 步':'未改变状态');
-      const note=r.通过?(d.方案===r.名称?'按优先条件选中':'通过约束，未胜出')+'　评分 '+r.评分.map(show).join(' / '):
+      const note=r.通过?(d.方案===r.名称?'按优先条件选中':esc(r.判定||'通过约束，未胜出'))+'　评分 '+r.评分.map(show).join(' / '):
         '第 '+r.淘汰步+' 步淘汰 · '+esc(r.原因)+'（第 '+r.行+' 行）';
       const table=r.轨迹.map(p=>`<div class="track-row"><time>${clock(p.步)}</time><span>${Object.entries(parts(p.观测)).map(([k,value])=>`<span>${esc(k)} <b>${show(value)}</b></span>`).join('')}</span></div>`).join('');
       node.innerHTML=`<div class="monitor-title"><span>ICA　/　决策回放</span><small>${esc(desc)}</small></div>
@@ -4309,4 +4448,4 @@ body.with-timeline #stagearea .x-surface{padding:16px;gap:12px}
     by('play').onclick=()=>{stage.playing?stage.pause():stage.play();by('play').textContent=stage.playing?'暂停':'继续';};
     by('reset').onclick=()=>run(stage.vm?.current?.kind||bundle.view);
     run();
-  })({"name":"物理试验场","source":"# 预测和实跑都调用同一个物理世界。重选目标可以重复实验。\n帧率目标 60\n令 零 = [0,0,0]\n令 发球点 = [0,0.36,-4]\n令 方向名 = [\"向左\",\"直行\",\"向右\"]\n令 颜色 = [\"#54efcd\",\"#ffd373\",\"#ff97ad\"]\n变量 目标 = 0\n变量 挡板 = 1\n变量 世界 = []\n变量 结果 = 空\n变量 最优 = 0\n变量 选中 = 0\n变量 步数 = 0\n变量 进行中 = 假\n变量 撞击 = 0\n变量 误差 = 0\n变量 落差 = 0\n函数 靶心() = [(目标-1)*2.64,0.36,3.61]\n函数 墙(点,长宽) = 刚体(点,零,长宽,0,0.91,0)\n函数 布局() = [\n  刚体(发球点,零,0.36,1,0.91,0),\n  墙([-4.1,0.38,0],[0.23,0.76,10.4]),\n  墙([4.1,0.38,0],[0.23,0.76,10.4]),\n  墙([0,0.38,5.18],[8.4,0.76,0.24]),\n  墙([0,0.38,-5.18],[8.4,0.76,0.24]),\n  墙([(挡板-1)*1.3,0.43,-0.5],[1.22,0.86,0.47])\n]\n函数 开球(组,方向) {\n  令 球 = 施加冲量(组[0],[(方向-1)*1.46,0,4.2])\n  返回 [球,组[1],组[2],组[3],组[4],组[5]]\n}\n函数 滚动(组) = 物理步进(组,25毫秒,零,2,0.1)\n函数 预看() {\n  重置定步()\n  世界=布局()\n  步数=0; 撞击=0; 误差=0; 进行中=假\n  结果=想象未来 2秒 步长 25毫秒 {\n    方案 向左 { 如果 第几步==1 { 世界=开球(世界,0) } }\n    方案 直行 { 如果 第几步==1 { 世界=开球(世界,1) } }\n    方案 向右 { 如果 第几步==1 { 世界=开球(世界,2) } }\n    每步 { 世界=滚动(世界).物体 }\n    观察 世界[0].位置\n    优先 最小 向量长(向量减(世界[0].位置,靶心()))\n    采用 仅推演\n  }\n  遍历 i 在 0..2 {\n    如果 方向名[i]==结果.方案 { 最优=i }\n  }\n  选中=最优\n}\n函数 发射() {\n  重置定步()\n  世界=开球(布局(),选中)\n  撞击=0; 步数=0; 进行中=真\n  音效(340,780,0.118,\"三角\",0.59)\n}\n函数 实测() {\n  如果 进行中 {\n    令 更新=滚动(世界)\n    世界=更新.物体\n    遍历 接触 在 更新.碰撞 {\n      如果 接触.冲量>0.2 { 撞击+=1; 音效(790,192,0.178,\"正弦\",0.62) }\n    }\n    步数+=1\n    如果 步数==80 {\n      进行中=假\n      令 预估=结果.分支[选中].轨迹[79].观测\n      误差=向量长(向量减(预估,世界[0].位置))\n      落差=向量长(向量减(靶心(),世界[0].位置))\n      如果 落差\u003c0.5 { 音效(520,1040,0.28,\"三角\",0.56) }\n    }\n  }\n}\n函数 球场() {\n  场景3D([0,13.3,-10.1],[0,0,0],42,\"#0b122a\",\"#243955\",68)\n  光源3D([-0.41,1,-0.31],\"#daf9ff\",0.42,0.72)\n  进入局部([-2.48,0,0])\n  方块3D([0,-0.315,0],[8.67,0.626,10.98],\"#172343\")\n  方块3D([0,-0.08,0],[8.31,0.16,10.33],\"#125360\")\n  遍历 i 在 -4..4 {\n    方块3D([i,0.004,0],[0.019,0.008,10.16],\"#276f78\")\n    方块3D([0,0.004,i],[8.15,0.008,0.019],\"#276f78\")\n  }\n  遍历 i 在 1..4 {\n    令 墙体=世界[i]\n    方块3D(墙体.位置,墙体.尺寸,\"#364469\")\n    方块3D(向量加(墙体.位置,[0,0.39,0]),[墙体.尺寸[0],0.038,墙体.尺寸[2]],\"#5899ae\")\n  }\n  方块3D(世界[5].位置,世界[5].尺寸,\"#ff7759\")\n  遍历 i 在 0..2 {\n    变量 色=\"#286f79\"\n    如果 目标==i { 色=\"#ffdd85\" }\n    圆柱3D([(i-1)*2.64,0.02,3.61],0.71,0.023,色,零,0.97)\n    圆柱3D([(i-1)*2.64,0.04,3.61],0.56,0.018,\"#123c55\")\n    圆柱3D([(i-1)*2.64,0.06,3.61],0.25,0.018,色,零,1)\n  }\n  令 现在=世界[0].位置\n  圆柱3D([现在[0],0.034,现在[2]],0.373,0.018,\"#102339\")\n  球体3D(现在,0.36,\"#ffefca\")\n  退出局部()\n  遍历 i 在 0..2 {\n    变量 半径=1.48\n    如果 i==选中 { 半径=3.21 }\n    遍历 k 在 0..39 {\n      如果 非 进行中 或 k*2+1>步数 {\n        令 路点=结果.分支[i].轨迹[k*2+1].观测\n        令 像=投影3D(向量加(路点,[-2.48,0,0]))\n        圆(像[0],像[1],半径,颜色[i])\n      }\n    }\n  }\n}\n预看()\n游戏 \"物理试验场\" {\n  如果 进行中 { 定步更新(25毫秒,实测) }\n  球场()\n  文字(\"三条未来\",26,32,25,\"#fff4db\",\"左\")\n  文字(\"2 秒   /   每条 80 步\",27,64,15,\"#a6ccdb\",\"左\")\n  矩形(436,14,270,452,\"#101a32ed\",18)\n  文字(\"预测终点距靶心\",457,43,21,\"#fff4db\",\"左\")\n  文字(\"推荐   {方向名[最优]}    ·    点选可改\",457,77,15,\"#93adc8\",\"左\")\n  遍历 i 在 0..2 {\n    令 差=四舍五入(结果.分支[i].评分[0]*100)/100\n    变量 底=\"#223050\"\n    变量 字=颜色[i]\n    如果 选中==i { 底=颜色[i]; 字=\"#122037\" }\n    如果 游戏按钮(\"{方向名[i]}       {差} m\",454,101+i*53,234,44,底,字,18) 且 非 进行中 { 如果 步数==80 { 预看() }; 选中=i }\n  }\n  如果 游戏按钮(\"换靶心\",454,270,112,45,\"#334667\",\"#ffffff\",17) {\n    目标=(目标+1)%3;预看()\n  }\n  如果 游戏按钮(\"移挡板\",576,270,112,45,\"#334667\",\"#ffffff\",17) {\n    挡板=(挡板+1)%3;预看()\n  }\n  如果 进行中 {\n    文字(\"第 {步数} 步    ·    碰撞 {撞击} 次\",571,354,17,\"#b2d2e8\")\n  } 否则 如果 步数==80 {\n    文字(\"实测距靶心 {四舍五入(落差*100)/100} m\",571,341,17,\"#fff6db\")\n    文字(\"预测误差 {四舍五入(误差*10000)/10} mm\",571,369,17,\"#5fe7c6\")\n  } 否则 {\n    文字(\"虚线是推演，球还没动\",571,354,17,\"#b2d2e8\")\n  }\n  如果 游戏按钮([\"发射\",\"再来一次\"][最小(1,步数)],454,394,234,54,\"#ffe091\",\"#192344\",21) 且 非 进行中 { 发射() }\n}\n","params":{}},{fps:60,body:[],surfaces:[{"name":"物理试验场","kind":"game","body":[]}],rules:[],frame:null,backend:"js",factory:((function(K,P){return (function(V,H){"use strict";const x26=V.base.vars.get("刚体");const x29=V.base.vars.get("施加冲量");const x32=V.base.vars.get("物理步进");const x33=V.base.vars.get("重置定步");const x43=V.base.vars.get("向量长");const x44=V.base.vars.get("向量减");const x56=V.base.vars.get("音效");const x68=V.base.vars.get("场景3D");const x69=V.base.vars.get("光源3D");const x70=V.base.vars.get("进入局部");const x71=V.base.vars.get("方块3D");const x79=V.base.vars.get("向量加");const x85=V.base.vars.get("圆柱3D");const x87=V.base.vars.get("球体3D");const x88=V.base.vars.get("退出局部");const x98=V.base.vars.get("投影3D");const x100=V.base.vars.get("圆");const x101=V.base.vars.get("定步更新");const x102=V.base.vars.get("文字");const x103=V.base.vars.get("矩形");const x107=V.base.vars.get("四舍五入");const x113=V.base.vars.get("游戏按钮");const x117=V.base.vars.get("最小");let x0,x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23;V.cost(1,P[0]);x0=H.bind(V,"零",[K[0],K[1],K[2]],false,P[0]);V.cost(1,P[1]);x1=H.bind(V,"发球点",[K[3],K[4],H.unary(K[5],true,P[24])],false,P[1]);V.cost(1,P[2]);x2=H.bind(V,"方向名",["向左","直行","向右"],false,P[2]);V.cost(1,P[3]);x3=H.bind(V,"颜色",["#54efcd","#ffd373","#ff97ad"],false,P[3]);V.cost(1,P[4]);x4=H.bind(V,"目标",K[6],true,P[4]);V.cost(1,P[5]);x5=H.bind(V,"挡板",K[7],true,P[5]);V.cost(1,P[6]);x6=H.bind(V,"世界",[],true,P[6]);V.cost(1,P[7]);x7=H.bind(V,"结果",null,true,P[7]);V.cost(1,P[8]);x8=H.bind(V,"最优",K[8],true,P[8]);V.cost(1,P[9]);x9=H.bind(V,"选中",K[9],true,P[9]);V.cost(1,P[10]);x10=H.bind(V,"步数",K[10],true,P[10]);V.cost(1,P[11]);x11=H.bind(V,"进行中",false,true,P[11]);V.cost(1,P[12]);x12=H.bind(V,"撞击",K[11],true,P[12]);V.cost(1,P[13]);x13=H.bind(V,"误差",K[12],true,P[13]);V.cost(1,P[14]);x14=H.bind(V,"落差",K[13],true,P[14]);V.cost(1,P[15]);x15=H.bind(V,"靶心",H.fn("靶心",[],()=>{return [H.mul(H.sub(H.read(x4,"目标",P[4]),K[14],P[32],V),K[15],P[31],V),K[16],K[17]];}),false,P[15]);V.cost(1,P[16]);x16=H.bind(V,"墙",H.fn("墙",["点","长宽"],(x24,x25)=>{return V.call(x26.value,[x24,H.read(x0,"零",P[0]),x25,K[18],K[19],K[20]],P[33]);}),false,P[16]);V.cost(1,P[17]);x17=H.bind(V,"布局",H.fn("布局",[],()=>{return [V.call(x26.value,[H.read(x1,"发球点",P[1]),H.read(x0,"零",P[0]),K[21],K[22],K[23],K[24]],P[34]),V.call(H.read(x16,"墙",P[16]),[[H.unary(K[25],true,P[36]),K[26],K[27]],[K[28],K[29],K[30]]],P[35]),V.call(H.read(x16,"墙",P[16]),[[K[31],K[32],K[33]],[K[34],K[35],K[36]]],P[37]),V.call(H.read(x16,"墙",P[16]),[[K[37],K[38],K[39]],[K[40],K[41],K[42]]],P[38]),V.call(H.read(x16,"墙",P[16]),[[K[43],K[44],H.unary(K[45],true,P[40])],[K[46],K[47],K[48]]],P[39]),V.call(H.read(x16,"墙",P[16]),[[H.mul(H.sub(H.read(x5,"挡板",P[5]),K[49],P[43],V),K[50],P[42],V),K[51],H.unary(K[52],true,P[44])],[K[53],K[54],K[55]]],P[41])];}),false,P[17]);V.cost(1,P[18]);x18=H.bind(V,"开球",H.fn("开球",["组","方向"],(x27,x28)=>{V.cost(1,P[45]);const x30=V.call(x29.value,[H.get(V,x27,K[56],P[47]),[H.mul(H.sub(x28,K[57],P[49],V),K[58],P[48],V),K[59],K[60]]],P[46]);V.cost(1,P[50]);return [x30,H.get(V,x27,K[61],P[51]),H.get(V,x27,K[62],P[52]),H.get(V,x27,K[63],P[53]),H.get(V,x27,K[64],P[54]),H.get(V,x27,K[65],P[55])];return null;}),false,P[18]);V.cost(1,P[19]);x19=H.bind(V,"滚动",H.fn("滚动",["组"],(x31)=>{return V.call(x32.value,[x31,H.q(0.025,[0,1,0],"毫秒"),H.read(x0,"零",P[0]),K[66],K[67]],P[56]);}),false,P[19]);V.cost(1,P[20]);x20=H.bind(V,"预看",H.fn("预看",[],()=>{V.cost(1,P[57]);V.call(x33.value,[],P[58]);V.cost(1,P[59]);const x34=V.call(H.read(x17,"布局",P[17]),[],P[60]);V.assign(x6,x34,P[59]);V.cost(1,P[61]);const x35=K[68];V.assign(x10,x35,P[61]);V.cost(1,P[62]);const x36=K[69];V.assign(x12,x36,P[62]);V.cost(1,P[63]);const x37=K[70];V.assign(x13,x37,P[63]);V.cost(1,P[64]);const x38=false;V.assign(x11,x38,P[64]);V.cost(1,P[65]);const x46=H.simulate(V,P[66],{horizon:()=>(H.q(2,[0,1,0],"秒")),byCount:false,interval:()=>(H.q(0.025,[0,1,0],"毫秒")),mode:"仅推演",plans:[{name:"向左",run:x39=>{V.cost(1,P[67]);if(H.truth(H.eq(x39,K[71],P[68],V),P[67])){V.cost(1,P[69]);const x40=V.call(H.read(x18,"开球",P[18]),[H.read(x6,"世界",P[6]),K[72]],P[70]);V.assign(x6,x40,P[69]);}}},{name:"直行",run:x39=>{V.cost(1,P[71]);if(H.truth(H.eq(x39,K[73],P[72],V),P[71])){V.cost(1,P[73]);const x41=V.call(H.read(x18,"开球",P[18]),[H.read(x6,"世界",P[6]),K[74]],P[74]);V.assign(x6,x41,P[73]);}}},{name:"向右",run:x39=>{V.cost(1,P[75]);if(H.truth(H.eq(x39,K[75],P[76],V),P[75])){V.cost(1,P[77]);const x42=V.call(H.read(x18,"开球",P[18]),[H.read(x6,"世界",P[6]),K[76]],P[78]);V.assign(x6,x42,P[77]);}}}],rules:[],ranks:[{t:P[79],max:false,label:"",value:x39=>(V.call(x43.value,[V.call(x44.value,[H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[77],P[83]),"位置",P[82]),V.call(H.read(x15,"靶心",P[15]),[],P[84])],P[81])],P[80]))}],common:x39=>{V.cost(1,P[85]);const x45=H.get(V,V.call(H.read(x19,"滚动",P[19]),[H.read(x6,"世界",P[6])],P[87]),"物体",P[86]);V.assign(x6,x45,P[85]);},watch:x39=>(H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[78],P[89]),"位置",P[88]))});V.assign(x7,x46,P[65]);V.cost(1,P[90]);{const x47=H.range(V,K[79],K[80],P[91]);for(let x48=0;x48<x47.size;x48++){const x49=x47.start+x48*x47.step;V.cost(2,P[90]);V.cost(1,P[92]);if(H.truth(H.eq(H.get(V,H.read(x2,"方向名",P[2]),x49,P[94]),H.get(V,H.read(x7,"结果",P[7]),"方案",P[95]),P[93],V),P[92])){V.cost(1,P[96]);const x50=x49;V.assign(x8,x50,P[96]);}}}V.cost(1,P[97]);const x51=H.read(x8,"最优",P[8]);V.assign(x9,x51,P[97]);return null;}),false,P[20]);V.cost(1,P[21]);x21=H.bind(V,"发射",H.fn("发射",[],()=>{V.cost(1,P[98]);V.call(x33.value,[],P[99]);V.cost(1,P[100]);const x52=V.call(H.read(x18,"开球",P[18]),[V.call(H.read(x17,"布局",P[17]),[],P[102]),H.read(x9,"选中",P[9])],P[101]);V.assign(x6,x52,P[100]);V.cost(1,P[103]);const x53=K[81];V.assign(x12,x53,P[103]);V.cost(1,P[104]);const x54=K[82];V.assign(x10,x54,P[104]);V.cost(1,P[105]);const x55=true;V.assign(x11,x55,P[105]);V.cost(1,P[106]);V.call(x56.value,[K[83],K[84],K[85],"三角",K[86]],P[107]);return null;}),false,P[21]);V.cost(1,P[22]);x22=H.bind(V,"实测",H.fn("实测",[],()=>{V.cost(1,P[109]);if(H.truth(H.read(x11,"进行中",P[11]),P[109])){V.cost(1,P[110]);const x57=V.call(H.read(x19,"滚动",P[19]),[H.read(x6,"世界",P[6])],P[111]);V.cost(1,P[112]);const x58=H.get(V,x57,"物体",P[113]);V.assign(x6,x58,P[112]);V.cost(1,P[114]);{const x59=H.seq(V,H.get(V,x57,"碰撞",P[115]),P[114]);for(let x60=0;x60<x59.length;x60++){const x61=x59[x60];V.cost(2,P[114]);V.cost(1,P[116]);if(H.truth(H.gt(H.get(V,x61,"冲量",P[118]),K[87],P[117],V),P[116])){V.cost(1,P[119]);const x62=K[88];V.assign(x12,H.add(H.read(x12,"撞击",P[12]),x62,P[119],V),P[119]);V.cost(1,P[120]);V.call(x56.value,[K[89],K[90],K[91],"正弦",K[92]],P[121]);}}}V.cost(1,P[123]);const x63=K[93];V.assign(x10,H.add(H.read(x10,"步数",P[10]),x63,P[123],V),P[123]);V.cost(1,P[124]);if(H.truth(H.eq(H.read(x10,"步数",P[10]),K[94],P[125],V),P[124])){V.cost(1,P[126]);const x64=false;V.assign(x11,x64,P[126]);V.cost(1,P[127]);const x65=H.get(V,H.get(V,H.get(V,H.get(V,H.get(V,H.read(x7,"结果",P[7]),"分支",P[132]),H.read(x9,"选中",P[9]),P[131]),"轨迹",P[130]),K[95],P[129]),"观测",P[128]);V.cost(1,P[133]);const x66=V.call(x43.value,[V.call(x44.value,[x65,H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[96],P[137]),"位置",P[136])],P[135])],P[134]);V.assign(x13,x66,P[133]);V.cost(1,P[138]);const x67=V.call(x43.value,[V.call(x44.value,[V.call(H.read(x15,"靶心",P[15]),[],P[141]),H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[97],P[143]),"位置",P[142])],P[140])],P[139]);V.assign(x14,x67,P[138]);V.cost(1,P[144]);if(H.truth(H.lt(H.read(x14,"落差",P[14]),K[98],P[145],V),P[144])){V.cost(1,P[146]);V.call(x56.value,[K[99],K[100],K[101],"三角",K[102]],P[147]);}}}return null;}),false,P[22]);V.cost(1,P[23]);x23=H.bind(V,"球场",H.fn("球场",[],()=>{V.cost(1,P[149]);V.call(x68.value,[[K[103],K[104],H.unary(K[105],true,P[151])],[K[106],K[107],K[108]],K[109],"#0b122a","#243955",K[110]],P[150]);V.cost(1,P[154]);V.call(x69.value,[[H.unary(K[111],true,P[156]),K[112],H.unary(K[113],true,P[157])],"#daf9ff",K[114],K[115]],P[155]);V.cost(1,P[159]);V.call(x70.value,[[H.unary(K[116],true,P[161]),K[117],K[118]]],P[160]);V.cost(1,P[162]);V.call(x71.value,[[K[119],H.unary(K[120],true,P[164]),K[121]],[K[122],K[123],K[124]],"#172343"],P[163]);V.cost(1,P[166]);V.call(x71.value,[[K[125],H.unary(K[126],true,P[168]),K[127]],[K[128],K[129],K[130]],"#125360"],P[167]);V.cost(1,P[170]);{const x72=H.range(V,H.unary(K[131],true,P[171]),K[132],P[172]);for(let x73=0;x73<x72.size;x73++){const x74=x72.start+x73*x72.step;V.cost(2,P[170]);V.cost(1,P[173]);V.call(x71.value,[[x74,K[133],K[134]],[K[135],K[136],K[137]],"#276f78"],P[174]);V.cost(1,P[176]);V.call(x71.value,[[K[138],K[139],x74],[K[140],K[141],K[142]],"#276f78"],P[177]);}}V.cost(1,P[179]);{const x75=H.range(V,K[143],K[144],P[180]);for(let x76=0;x76<x75.size;x76++){const x77=x75.start+x76*x75.step;V.cost(2,P[179]);V.cost(1,P[181]);const x78=H.get(V,H.read(x6,"世界",P[6]),x77,P[182]);V.cost(1,P[183]);V.call(x71.value,[H.get(V,x78,"位置",P[185]),H.get(V,x78,"尺寸",P[186]),"#364469"],P[184]);V.cost(1,P[188]);V.call(x71.value,[V.call(x79.value,[H.get(V,x78,"位置",P[191]),[K[145],K[146],K[147]]],P[190]),[H.get(V,H.get(V,x78,"尺寸",P[193]),K[148],P[192]),K[149],H.get(V,H.get(V,x78,"尺寸",P[195]),K[150],P[194])],"#5899ae"],P[189]);}}V.cost(1,P[197]);V.call(x71.value,[H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[151],P[200]),"位置",P[199]),H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[152],P[202]),"尺寸",P[201]),"#ff7759"],P[198]);V.cost(1,P[204]);{const x80=H.range(V,K[153],K[154],P[205]);for(let x81=0;x81<x80.size;x81++){const x82=x80.start+x81*x80.step;V.cost(2,P[204]);V.cost(1,P[206]);const x83={value:"#286f79"};V.cost(1,P[208]);if(H.truth(H.eq(H.read(x4,"目标",P[4]),x82,P[209],V),P[208])){V.cost(1,P[210]);const x84="#ffdd85";V.assign(x83,x84,P[210]);}V.cost(1,P[212]);V.call(x85.value,[[H.mul(H.sub(x82,K[155],P[215],V),K[156],P[214],V),K[157],K[158]],K[159],K[160],x83.value,H.read(x0,"零",P[0]),K[161]],P[213]);V.cost(1,P[216]);V.call(x85.value,[[H.mul(H.sub(x82,K[162],P[219],V),K[163],P[218],V),K[164],K[165]],K[166],K[167],"#123c55"],P[217]);V.cost(1,P[221]);V.call(x85.value,[[H.mul(H.sub(x82,K[168],P[224],V),K[169],P[223],V),K[170],K[171]],K[172],K[173],x83.value,H.read(x0,"零",P[0]),K[174]],P[222]);}}V.cost(1,P[225]);const x86=H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[175],P[227]),"位置",P[226]);V.cost(1,P[228]);V.call(x85.value,[[H.get(V,x86,K[176],P[230]),K[177],H.get(V,x86,K[178],P[231])],K[179],K[180],"#102339"],P[229]);V.cost(1,P[233]);V.call(x87.value,[x86,K[181],"#ffefca"],P[234]);V.cost(1,P[236]);V.call(x88.value,[],P[237]);V.cost(1,P[238]);{const x89=H.range(V,K[182],K[183],P[239]);for(let x90=0;x90<x89.size;x90++){const x91=x89.start+x90*x89.step;V.cost(2,P[238]);V.cost(1,P[240]);const x92={value:K[184]};V.cost(1,P[241]);if(H.truth(H.eq(x91,H.read(x9,"选中",P[9]),P[242],V),P[241])){V.cost(1,P[243]);const x93=K[185];V.assign(x92,x93,P[243]);}V.cost(1,P[244]);{const x94=H.range(V,K[186],K[187],P[245]);for(let x95=0;x95<x94.size;x95++){const x96=x94.start+x95*x94.step;V.cost(2,P[244]);V.cost(1,P[246]);if(H.truth((H.truth((!H.truth(H.read(x11,"进行中",P[11]),P[248])),P[247])||H.truth(H.gt(H.add(H.mul(x96,K[188],P[251],V),K[189],P[250],V),H.read(x10,"步数",P[10]),P[249],V),P[247])),P[246])){V.cost(1,P[252]);const x97=H.get(V,H.get(V,H.get(V,H.get(V,H.get(V,H.read(x7,"结果",P[7]),"分支",P[257]),x91,P[256]),"轨迹",P[255]),H.add(H.mul(x96,K[190],P[259],V),K[191],P[258],V),P[254]),"观测",P[253]);V.cost(1,P[260]);const x99=V.call(x98.value,[V.call(x79.value,[x97,[H.unary(K[192],true,P[263]),K[193],K[194]]],P[262])],P[261]);V.cost(1,P[264]);V.call(x100.value,[H.get(V,x99,K[195],P[266]),H.get(V,x99,K[196],P[267]),x92.value,H.get(V,H.read(x3,"颜色",P[3]),x91,P[268])],P[265]);}}}}}return null;}),false,P[23]);V.cost(1,P[269]);V.call(H.read(x20,"预看",P[20]),[],P[270]);return ()=>{V.cost(1,P[271]);if(H.truth(H.read(x11,"进行中",P[11]),P[271])){V.cost(1,P[272]);V.call(x101.value,[H.q(0.025,[0,1,0],"毫秒"),H.read(x22,"实测",P[22])],P[273]);}V.cost(1,P[274]);V.call(H.read(x23,"球场",P[23]),[],P[275]);V.cost(1,P[276]);V.call(x102.value,["三条未来",K[197],K[198],K[199],"#fff4db","左"],P[277]);V.cost(1,P[281]);V.call(x102.value,["2 秒   /   每条 80 步",K[200],K[201],K[202],"#a6ccdb","左"],P[282]);V.cost(1,P[286]);V.call(x103.value,[K[203],K[204],K[205],K[206],"#101a32ed",K[207]],P[287]);V.cost(1,P[289]);V.call(x102.value,["预测终点距靶心",K[208],K[209],K[210],"#fff4db","左"],P[290]);V.cost(1,P[294]);V.call(x102.value,[H.string(V,["推荐   ",H.show(H.get(V,H.read(x2,"方向名",P[2]),H.read(x8,"最优",P[8]),P[297]),P[296]),"    ·    点选可改"],P[296]),K[211],K[212],K[213],"#93adc8","左"],P[295]);V.cost(1,P[300]);{const x104=H.range(V,K[214],K[215],P[301]);for(let x105=0;x105<x104.size;x105++){const x106=x104.start+x105*x104.step;V.cost(2,P[300]);V.cost(1,P[302]);const x108=H.div(V.call(x107.value,[H.mul(H.get(V,H.get(V,H.get(V,H.get(V,H.read(x7,"结果",P[7]),"分支",P[309]),x106,P[308]),"评分",P[307]),K[216],P[306]),K[217],P[305],V)],P[304]),K[218],P[303],V);V.cost(1,P[310]);const x109={value:"#223050"};V.cost(1,P[312]);const x110={value:H.get(V,H.read(x3,"颜色",P[3]),x106,P[313])};V.cost(1,P[314]);if(H.truth(H.eq(H.read(x9,"选中",P[9]),x106,P[315],V),P[314])){V.cost(1,P[316]);const x111=H.get(V,H.read(x3,"颜色",P[3]),x106,P[317]);V.assign(x109,x111,P[316]);V.cost(1,P[318]);const x112="#122037";V.assign(x110,x112,P[318]);}V.cost(1,P[320]);if(H.truth((H.truth(V.call(x113.value,[H.string(V,["",H.show(H.get(V,H.read(x2,"方向名",P[2]),x106,P[324]),P[323]),"       ",H.show(x108,P[323])," m"],P[323]),K[219],H.add(K[220],H.mul(x106,K[221],P[326],V),P[325],V),K[222],K[223],x109.value,x110.value,K[224]],P[322]),P[321])&&H.truth((!H.truth(H.read(x11,"进行中",P[11]),P[327])),P[321])),P[320])){V.cost(1,P[328]);if(H.truth(H.eq(H.read(x10,"步数",P[10]),K[225],P[329],V),P[328])){V.cost(1,P[330]);V.call(H.read(x20,"预看",P[20]),[],P[331]);}V.cost(1,P[332]);const x114=x106;V.assign(x9,x114,P[332]);}}}V.cost(1,P[333]);if(H.truth(V.call(x113.value,["换靶心",K[226],K[227],K[228],K[229],"#334667","#ffffff",K[230]],P[334]),P[333])){V.cost(1,P[338]);const x115=H.rem(H.add(H.read(x4,"目标",P[4]),K[231],P[340],V),K[232],P[339],V);V.assign(x4,x115,P[338]);V.cost(1,P[341]);V.call(H.read(x20,"预看",P[20]),[],P[342]);}V.cost(1,P[343]);if(H.truth(V.call(x113.value,["移挡板",K[233],K[234],K[235],K[236],"#334667","#ffffff",K[237]],P[344]),P[343])){V.cost(1,P[348]);const x116=H.rem(H.add(H.read(x5,"挡板",P[5]),K[238],P[350],V),K[239],P[349],V);V.assign(x5,x116,P[348]);V.cost(1,P[351]);V.call(H.read(x20,"预看",P[20]),[],P[352]);}V.cost(1,P[353]);if(H.truth(H.read(x11,"进行中",P[11]),P[353])){V.cost(1,P[354]);V.call(x102.value,[H.string(V,["第 ",H.show(H.read(x10,"步数",P[10]),P[356])," 步    ·    碰撞 ",H.show(H.read(x12,"撞击",P[12]),P[356])," 次"],P[356]),K[240],K[241],K[242],"#b2d2e8"],P[355]);}else{V.cost(1,P[358]);if(H.truth(H.eq(H.read(x10,"步数",P[10]),K[243],P[359],V),P[358])){V.cost(1,P[360]);V.call(x102.value,[H.string(V,["实测距靶心 ",H.show(H.div(V.call(x107.value,[H.mul(H.read(x14,"落差",P[14]),K[244],P[365],V)],P[364]),K[245],P[363],V),P[362])," m"],P[362]),K[246],K[247],K[248],"#fff6db"],P[361]);V.cost(1,P[367]);V.call(x102.value,[H.string(V,["预测误差 ",H.show(H.div(V.call(x107.value,[H.mul(H.read(x13,"误差",P[13]),K[249],P[372],V)],P[371]),K[250],P[370],V),P[369])," mm"],P[369]),K[251],K[252],K[253],"#5fe7c6"],P[368]);}else{V.cost(1,P[374]);V.call(x102.value,["虚线是推演，球还没动",K[254],K[255],K[256],"#b2d2e8"],P[375]);}}V.cost(1,P[378]);if(H.truth((H.truth(V.call(x113.value,[H.get(V,["发射","再来一次"],V.call(x117.value,[K[257],H.read(x10,"步数",P[10])],P[384]),P[381]),K[258],K[259],K[260],K[261],"#ffe091","#192344",K[262]],P[380]),P[379])&&H.truth((!H.truth(H.read(x11,"进行中",P[11]),P[387])),P[379])),P[378])){V.cost(1,P[388]);V.call(H.read(x21,"发射",P[21]),[],P[389]);}};});})([0,0,0,0,0.36,4,0,1,0,0,0,0,0,0,1,2.64,0.36,3.61,0,0.91,0,0.36,1,0.91,0,4.1,0.38,0,0.23,0.76,10.4,4.1,0.38,0,0.23,0.76,10.4,0,0.38,5.18,8.4,0.76,0.24,0,0.38,5.18,8.4,0.76,0.24,1,1.3,0.43,0.5,1.22,0.86,0.47,0,1,1.46,0,4.2,1,2,3,4,5,2,0.1,0,0,0,1,0,1,1,1,2,0,0,0,2,0,0,340,780,0.118,0.59,0.2,1,790,192,0.178,0.62,1,80,79,0,0,0.5,520,1040,0.28,0.56,0,13.3,10.1,0,0,0,42,68,0.41,1,0.31,0.42,0.72,2.48,0,0,0,0.315,0,8.67,0.626,10.98,0,0.08,0,8.31,0.16,10.33,4,4,0.004,0,0.019,0.008,10.16,0,0.004,8.15,0.008,0.019,1,4,0,0.39,0,0,0.038,2,5,5,0,2,1,2.64,0.02,3.61,0.71,0.023,0.97,1,2.64,0.04,3.61,0.56,0.018,1,2.64,0.06,3.61,0.25,0.018,1,0,0,0.034,2,0.373,0.018,0.36,0,2,1.48,3.21,0,39,2,1,2,1,2.48,0,0,0,1,26,32,25,27,64,15,436,14,270,452,18,457,43,21,457,77,15,0,2,0,100,100,454,101,53,234,44,18,80,454,270,112,45,17,1,3,576,270,112,45,17,1,3,571,354,17,80,100,100,571,341,17,10000,10,571,369,17,571,354,17,1,454,394,234,54,21],[{"line":3,"col":1},{"line":4,"col":1},{"line":5,"col":1},{"line":6,"col":1},{"line":7,"col":1},{"line":8,"col":1},{"line":9,"col":1},{"line":10,"col":1},{"line":11,"col":1},{"line":12,"col":1},{"line":13,"col":1},{"line":14,"col":1},{"line":15,"col":1},{"line":16,"col":1},{"line":17,"col":1},{"line":18,"col":1},{"line":19,"col":1},{"line":20,"col":1},{"line":28,"col":1},{"line":32,"col":1},{"line":33,"col":1},{"line":51,"col":1},{"line":57,"col":1},{"line":74,"col":1},{"line":4,"col":17},{"line":5,"col":10},{"line":5,"col":15},{"line":5,"col":20},{"line":6,"col":9},{"line":6,"col":19},{"line":6,"col":29},{"line":18,"col":18},{"line":18,"col":15},{"line":19,"col":16},{"line":21,"col":5},{"line":22,"col":4},{"line":22,"col":6},{"line":23,"col":4},{"line":24,"col":4},{"line":25,"col":4},{"line":25,"col":13},{"line":26,"col":4},{"line":26,"col":12},{"line":26,"col":9},{"line":26,"col":22},{"line":29,"col":3},{"line":29,"col":13},{"line":29,"col":15},{"line":29,"col":26},{"line":29,"col":23},{"line":30,"col":3},{"line":30,"col":10},{"line":30,"col":15},{"line":30,"col":20},{"line":30,"col":25},{"line":30,"col":30},{"line":32,"col":16},{"line":34,"col":3},{"line":34,"col":7},{"line":35,"col":3},{"line":35,"col":8},{"line":36,"col":3},{"line":36,"col":9},{"line":36,"col":15},{"line":36,"col":21},{"line":37,"col":3},{"line":37,"col":6},{"line":38,"col":13},{"line":38,"col":19},{"line":38,"col":25},{"line":38,"col":30},{"line":39,"col":13},{"line":39,"col":19},{"line":39,"col":25},{"line":39,"col":30},{"line":40,"col":13},{"line":40,"col":19},{"line":40,"col":25},{"line":40,"col":30},{"line":43,"col":5},{"line":43,"col":14},{"line":43,"col":18},{"line":43,"col":24},{"line":43,"col":21},{"line":43,"col":30},{"line":41,"col":10},{"line":41,"col":19},{"line":41,"col":15},{"line":42,"col":13},{"line":42,"col":10},{"line":46,"col":3},{"line":46,"col":11},{"line":47,"col":5},{"line":47,"col":14},{"line":47,"col":11},{"line":47,"col":18},{"line":47,"col":24},{"line":49,"col":3},{"line":52,"col":3},{"line":52,"col":7},{"line":53,"col":3},{"line":53,"col":8},{"line":53,"col":11},{"line":54,"col":3},{"line":54,"col":9},{"line":54,"col":15},{"line":55,"col":3},{"line":55,"col":5},{"line":55,"col":20},{"line":58,"col":3},{"line":59,"col":5},{"line":59,"col":12},{"line":60,"col":5},{"line":60,"col":10},{"line":61,"col":5},{"line":61,"col":15},{"line":62,"col":7},{"line":62,"col":15},{"line":62,"col":12},{"line":62,"col":22},{"line":62,"col":29},{"line":62,"col":31},{"line":62,"col":46},{"line":64,"col":5},{"line":65,"col":5},{"line":65,"col":10},{"line":66,"col":7},{"line":67,"col":7},{"line":67,"col":28},{"line":67,"col":24},{"line":67,"col":21},{"line":67,"col":17},{"line":67,"col":14},{"line":68,"col":7},{"line":68,"col":13},{"line":68,"col":17},{"line":68,"col":26},{"line":68,"col":23},{"line":69,"col":7},{"line":69,"col":13},{"line":69,"col":17},{"line":69,"col":20},{"line":69,"col":28},{"line":69,"col":25},{"line":70,"col":7},{"line":70,"col":12},{"line":70,"col":19},{"line":70,"col":21},{"line":70,"col":36},{"line":75,"col":3},{"line":75,"col":7},{"line":75,"col":16},{"line":75,"col":34},{"line":75,"col":44},{"line":76,"col":3},{"line":76,"col":7},{"line":76,"col":9},{"line":76,"col":17},{"line":76,"col":24},{"line":77,"col":3},{"line":77,"col":7},{"line":77,"col":9},{"line":78,"col":3},{"line":78,"col":7},{"line":78,"col":11},{"line":78,"col":40},{"line":79,"col":3},{"line":79,"col":7},{"line":79,"col":11},{"line":79,"col":38},{"line":80,"col":3},{"line":80,"col":10},{"line":80,"col":12},{"line":81,"col":5},{"line":81,"col":9},{"line":81,"col":42},{"line":82,"col":5},{"line":82,"col":9},{"line":82,"col":41},{"line":84,"col":3},{"line":84,"col":11},{"line":85,"col":5},{"line":85,"col":12},{"line":86,"col":5},{"line":86,"col":9},{"line":86,"col":12},{"line":86,"col":18},{"line":86,"col":22},{"line":87,"col":5},{"line":87,"col":9},{"line":87,"col":13},{"line":87,"col":16},{"line":87,"col":38},{"line":87,"col":35},{"line":87,"col":53},{"line":87,"col":50},{"line":87,"col":58},{"line":89,"col":3},{"line":89,"col":7},{"line":89,"col":13},{"line":89,"col":10},{"line":89,"col":22},{"line":89,"col":19},{"line":89,"col":26},{"line":90,"col":3},{"line":90,"col":11},{"line":91,"col":5},{"line":91,"col":10},{"line":92,"col":5},{"line":92,"col":10},{"line":92,"col":16},{"line":92,"col":18},{"line":93,"col":5},{"line":93,"col":9},{"line":93,"col":16},{"line":93,"col":13},{"line":94,"col":5},{"line":94,"col":9},{"line":94,"col":16},{"line":94,"col":13},{"line":94,"col":44},{"line":95,"col":5},{"line":95,"col":9},{"line":95,"col":16},{"line":95,"col":13},{"line":97,"col":3},{"line":97,"col":13},{"line":97,"col":10},{"line":98,"col":3},{"line":98,"col":7},{"line":98,"col":11},{"line":98,"col":23},{"line":98,"col":40},{"line":99,"col":3},{"line":99,"col":7},{"line":99,"col":16},{"line":100,"col":3},{"line":100,"col":7},{"line":101,"col":3},{"line":101,"col":11},{"line":102,"col":5},{"line":103,"col":5},{"line":103,"col":9},{"line":103,"col":16},{"line":104,"col":5},{"line":104,"col":13},{"line":105,"col":7},{"line":105,"col":16},{"line":105,"col":10},{"line":105,"col":23},{"line":105,"col":21},{"line":105,"col":19},{"line":106,"col":9},{"line":106,"col":32},{"line":106,"col":25},{"line":106,"col":22},{"line":106,"col":19},{"line":106,"col":16},{"line":106,"col":29},{"line":106,"col":27},{"line":107,"col":9},{"line":107,"col":17},{"line":107,"col":21},{"line":107,"col":26},{"line":108,"col":9},{"line":108,"col":10},{"line":108,"col":12},{"line":108,"col":17},{"line":108,"col":26},{"line":113,"col":1},{"line":113,"col":3},{"line":115,"col":3},{"line":115,"col":12},{"line":115,"col":16},{"line":116,"col":3},{"line":116,"col":5},{"line":117,"col":3},{"line":117,"col":5},{"line":117,"col":6},{"line":117,"col":22},{"line":117,"col":32},{"line":118,"col":3},{"line":118,"col":5},{"line":118,"col":6},{"line":118,"col":35},{"line":118,"col":45},{"line":119,"col":3},{"line":119,"col":5},{"line":119,"col":21},{"line":120,"col":3},{"line":120,"col":5},{"line":120,"col":6},{"line":120,"col":26},{"line":120,"col":36},{"line":121,"col":3},{"line":121,"col":5},{"line":121,"col":6},{"line":121,"col":16},{"line":121,"col":46},{"line":121,"col":56},{"line":122,"col":3},{"line":122,"col":11},{"line":123,"col":5},{"line":123,"col":33},{"line":123,"col":13},{"line":123,"col":28},{"line":123,"col":25},{"line":123,"col":22},{"line":123,"col":19},{"line":123,"col":16},{"line":124,"col":5},{"line":124,"col":10},{"line":125,"col":5},{"line":125,"col":12},{"line":126,"col":5},{"line":126,"col":10},{"line":126,"col":16},{"line":126,"col":20},{"line":126,"col":25},{"line":126,"col":27},{"line":127,"col":5},{"line":127,"col":64},{"line":127,"col":12},{"line":127,"col":13},{"line":127,"col":18},{"line":127,"col":43},{"line":127,"col":45},{"line":127,"col":66},{"line":127,"col":74},{"line":127,"col":79},{"line":127,"col":86},{"line":127,"col":88},{"line":127,"col":94},{"line":129,"col":3},{"line":129,"col":10},{"line":129,"col":11},{"line":129,"col":32},{"line":129,"col":42},{"line":130,"col":5},{"line":130,"col":14},{"line":130,"col":11},{"line":130,"col":17},{"line":130,"col":19},{"line":132,"col":3},{"line":132,"col":10},{"line":132,"col":11},{"line":132,"col":32},{"line":132,"col":42},{"line":133,"col":5},{"line":133,"col":14},{"line":133,"col":11},{"line":133,"col":17},{"line":133,"col":19},{"line":135,"col":3},{"line":136,"col":5},{"line":136,"col":7},{"line":136,"col":8},{"line":136,"col":48},{"line":137,"col":8},{"line":137,"col":13},{"line":138,"col":5},{"line":138,"col":7},{"line":138,"col":8},{"line":138,"col":28},{"line":138,"col":20},{"line":138,"col":23},{"line":138,"col":48},{"line":139,"col":5},{"line":139,"col":7},{"line":139,"col":8},{"line":139,"col":29},{"line":139,"col":19},{"line":139,"col":22},{"line":139,"col":49},{"line":141,"col":5},{"line":141,"col":7},{"line":141,"col":8},{"line":141,"col":32},{"line":143,"col":3},{"line":143,"col":74},{"line":143,"col":10},{"line":143,"col":24},{"line":143,"col":12},{"line":143,"col":17},{"line":143,"col":27},{"line":143,"col":50},{"line":143,"col":60},{"line":143,"col":76},{"line":143,"col":84},{"line":143,"col":86}]))});</script></body></html>
+  })({"name":"物理试验场","source":"# 预测和实跑都调用同一个物理世界。重选目标可以重复实验。\n帧率目标 60\n令 零 = [0,0,0]\n令 发球点 = [0,0.36,-4]\n令 方向名 = [\"向左\",\"直行\",\"向右\"]\n令 颜色 = [\"#54efcd\",\"#ffd373\",\"#ff97ad\"]\n变量 目标 = 0\n变量 挡板 = 1\n变量 世界 = []\n变量 结果 = 空\n变量 最优 = 0\n变量 选中 = 0\n变量 步数 = 0\n变量 进行中 = 假\n变量 撞击 = 0\n变量 误差 = 0\n变量 落差 = 0\n函数 靶心() = [(目标-1)*2.64,0.36,3.61]\n函数 墙(点,长宽) = 刚体(点,零,长宽,0,0.91,0)\n函数 布局() = [\n  刚体(发球点,零,0.36,1,0.91,0),\n  墙([-4.1,0.38,0],[0.23,0.76,10.4]),\n  墙([4.1,0.38,0],[0.23,0.76,10.4]),\n  墙([0,0.38,5.18],[8.4,0.76,0.24]),\n  墙([0,0.38,-5.18],[8.4,0.76,0.24]),\n  墙([(挡板-1)*1.3,0.43,-0.5],[1.22,0.86,0.47])\n]\n函数 开球(组,方向) {\n  令 球 = 施加冲量(组[0],[(方向-1)*1.46,0,4.2])\n  返回 [球,组[1],组[2],组[3],组[4],组[5]]\n}\n函数 滚动(组) = 物理步进(组,25毫秒,零,2,0.1)\n函数 预看() {\n  重置定步()\n  世界=布局()\n  步数=0; 撞击=0; 误差=0; 进行中=假\n  结果=想象未来 2秒 步长 25毫秒 {\n    候选 方向 在 0..2 { 如果 第几步==1 { 世界=开球(世界,方向) } }\n    每步 { 世界=滚动(世界).物体 }\n    观察 世界[0].位置\n    优先 最小 向量长(向量减(世界[0].位置,靶心()))\n    采用 仅推演\n  }\n  最优=结果.候选\n  选中=最优\n}\n函数 发射() {\n  重置定步()\n  世界=开球(布局(),选中)\n  撞击=0; 步数=0; 进行中=真\n  音效(340,780,0.118,\"三角\",0.59)\n}\n函数 实测() {\n  如果 进行中 {\n    令 更新=滚动(世界)\n    世界=更新.物体\n    遍历 接触 在 更新.碰撞 {\n      如果 接触.冲量>0.2 { 撞击+=1; 音效(790,192,0.178,\"正弦\",0.62) }\n    }\n    步数+=1\n    如果 步数==80 {\n      进行中=假\n      令 预估=结果.分支[选中].轨迹[79].观测\n      误差=向量长(向量减(预估,世界[0].位置))\n      落差=向量长(向量减(靶心(),世界[0].位置))\n      如果 落差\u003c0.5 { 音效(520,1040,0.28,\"三角\",0.56) }\n    }\n  }\n}\n函数 球场() {\n  场景3D([0,13.3,-10.1],[0,0,0],42,\"#0b122a\",\"#243955\",68)\n  光源3D([-0.41,1,-0.31],\"#daf9ff\",0.42,0.72)\n  进入局部([-2.48,0,0])\n  方块3D([0,-0.315,0],[8.67,0.626,10.98],\"#172343\")\n  方块3D([0,-0.08,0],[8.31,0.16,10.33],\"#125360\")\n  遍历 i 在 -4..4 {\n    方块3D([i,0.004,0],[0.019,0.008,10.16],\"#276f78\")\n    方块3D([0,0.004,i],[8.15,0.008,0.019],\"#276f78\")\n  }\n  遍历 i 在 1..4 {\n    令 墙体=世界[i]\n    方块3D(墙体.位置,墙体.尺寸,\"#364469\")\n    方块3D(向量加(墙体.位置,[0,0.39,0]),[墙体.尺寸[0],0.038,墙体.尺寸[2]],\"#5899ae\")\n  }\n  方块3D(世界[5].位置,世界[5].尺寸,\"#ff7759\")\n  遍历 i 在 0..2 {\n    变量 色=\"#286f79\"\n    如果 目标==i { 色=\"#ffdd85\" }\n    圆柱3D([(i-1)*2.64,0.02,3.61],0.71,0.023,色,零,0.97)\n    圆柱3D([(i-1)*2.64,0.04,3.61],0.56,0.018,\"#123c55\")\n    圆柱3D([(i-1)*2.64,0.06,3.61],0.25,0.018,色,零,1)\n  }\n  令 现在=世界[0].位置\n  圆柱3D([现在[0],0.034,现在[2]],0.373,0.018,\"#102339\")\n  球体3D(现在,0.36,\"#ffefca\")\n  退出局部()\n  遍历 i 在 0..2 {\n    变量 半径=1.48\n    如果 i==选中 { 半径=3.21 }\n    遍历 k 在 0..39 {\n      如果 非 进行中 或 k*2+1>步数 {\n        令 路点=结果.分支[i].轨迹[k*2+1].观测\n        令 像=投影3D(向量加(路点,[-2.48,0,0]))\n        圆(像[0],像[1],半径,颜色[i])\n      }\n    }\n  }\n}\n预看()\n游戏 \"物理试验场\" {\n  如果 进行中 { 定步更新(25毫秒,实测) }\n  球场()\n  文字(\"三条未来\",26,32,25,\"#fff4db\",\"左\")\n  文字(\"2 秒   /   每条 80 步\",27,64,15,\"#a6ccdb\",\"左\")\n  矩形(436,14,270,452,\"#101a32ed\",18)\n  文字(\"预测终点距靶心\",457,43,21,\"#fff4db\",\"左\")\n  文字(\"推荐   {方向名[最优]}    ·    点选可改\",457,77,15,\"#93adc8\",\"左\")\n  遍历 i 在 0..2 {\n    令 差=四舍五入(结果.分支[i].评分[0]*100)/100\n    变量 底=\"#223050\"\n    变量 字=颜色[i]\n    如果 选中==i { 底=颜色[i]; 字=\"#122037\" }\n    如果 游戏按钮(\"{方向名[i]}       {差} m\",454,101+i*53,234,44,底,字,18) 且 非 进行中 { 如果 步数==80 { 预看() }; 选中=i }\n  }\n  如果 游戏按钮(\"换靶心\",454,270,112,45,\"#334667\",\"#ffffff\",17) {\n    目标=(目标+1)%3;预看()\n  }\n  如果 游戏按钮(\"移挡板\",576,270,112,45,\"#334667\",\"#ffffff\",17) {\n    挡板=(挡板+1)%3;预看()\n  }\n  如果 进行中 {\n    文字(\"第 {步数} 步    ·    碰撞 {撞击} 次\",571,354,17,\"#b2d2e8\")\n  } 否则 如果 步数==80 {\n    文字(\"实测距靶心 {四舍五入(落差*100)/100} m\",571,341,17,\"#fff6db\")\n    文字(\"预测误差 {四舍五入(误差*10000)/10} mm\",571,369,17,\"#5fe7c6\")\n  } 否则 {\n    文字(\"虚线是推演，球还没动\",571,354,17,\"#b2d2e8\")\n  }\n  如果 游戏按钮([\"发射\",\"再来一次\"][最小(1,步数)],454,394,234,54,\"#ffe091\",\"#192344\",21) 且 非 进行中 { 发射() }\n}\n","params":{}},{fps:60,body:[],surfaces:[{"name":"物理试验场","kind":"game","body":[]}],rules:[],frame:null,backend:"js",factory:((function(K,P){return (function(V,H){"use strict";const x26=V.base.vars.get("刚体");const x29=V.base.vars.get("施加冲量");const x32=V.base.vars.get("物理步进");const x33=V.base.vars.get("重置定步");const x42=V.base.vars.get("向量长");const x43=V.base.vars.get("向量减");const x52=V.base.vars.get("音效");const x64=V.base.vars.get("场景3D");const x65=V.base.vars.get("光源3D");const x66=V.base.vars.get("进入局部");const x67=V.base.vars.get("方块3D");const x75=V.base.vars.get("向量加");const x81=V.base.vars.get("圆柱3D");const x83=V.base.vars.get("球体3D");const x84=V.base.vars.get("退出局部");const x94=V.base.vars.get("投影3D");const x96=V.base.vars.get("圆");const x97=V.base.vars.get("定步更新");const x98=V.base.vars.get("文字");const x99=V.base.vars.get("矩形");const x103=V.base.vars.get("四舍五入");const x109=V.base.vars.get("游戏按钮");const x113=V.base.vars.get("最小");let x0,x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23;V.cost(1,P[0]);x0=H.bind(V,"零",[K[0],K[1],K[2]],false,P[0]);V.cost(1,P[1]);x1=H.bind(V,"发球点",[K[3],K[4],H.unary(K[5],true,P[24])],false,P[1]);V.cost(1,P[2]);x2=H.bind(V,"方向名",["向左","直行","向右"],false,P[2]);V.cost(1,P[3]);x3=H.bind(V,"颜色",["#54efcd","#ffd373","#ff97ad"],false,P[3]);V.cost(1,P[4]);x4=H.bind(V,"目标",K[6],true,P[4]);V.cost(1,P[5]);x5=H.bind(V,"挡板",K[7],true,P[5]);V.cost(1,P[6]);x6=H.bind(V,"世界",[],true,P[6]);V.cost(1,P[7]);x7=H.bind(V,"结果",null,true,P[7]);V.cost(1,P[8]);x8=H.bind(V,"最优",K[8],true,P[8]);V.cost(1,P[9]);x9=H.bind(V,"选中",K[9],true,P[9]);V.cost(1,P[10]);x10=H.bind(V,"步数",K[10],true,P[10]);V.cost(1,P[11]);x11=H.bind(V,"进行中",false,true,P[11]);V.cost(1,P[12]);x12=H.bind(V,"撞击",K[11],true,P[12]);V.cost(1,P[13]);x13=H.bind(V,"误差",K[12],true,P[13]);V.cost(1,P[14]);x14=H.bind(V,"落差",K[13],true,P[14]);V.cost(1,P[15]);x15=H.bind(V,"靶心",H.fn("靶心",[],()=>{return [H.mul(H.sub(H.read(x4,"目标",P[4]),K[14],P[32],V),K[15],P[31],V),K[16],K[17]];}),false,P[15]);V.cost(1,P[16]);x16=H.bind(V,"墙",H.fn("墙",["点","长宽"],(x24,x25)=>{return V.call(x26.value,[x24,H.read(x0,"零",P[0]),x25,K[18],K[19],K[20]],P[33]);}),false,P[16]);V.cost(1,P[17]);x17=H.bind(V,"布局",H.fn("布局",[],()=>{return [V.call(x26.value,[H.read(x1,"发球点",P[1]),H.read(x0,"零",P[0]),K[21],K[22],K[23],K[24]],P[34]),V.call(H.read(x16,"墙",P[16]),[[H.unary(K[25],true,P[36]),K[26],K[27]],[K[28],K[29],K[30]]],P[35]),V.call(H.read(x16,"墙",P[16]),[[K[31],K[32],K[33]],[K[34],K[35],K[36]]],P[37]),V.call(H.read(x16,"墙",P[16]),[[K[37],K[38],K[39]],[K[40],K[41],K[42]]],P[38]),V.call(H.read(x16,"墙",P[16]),[[K[43],K[44],H.unary(K[45],true,P[40])],[K[46],K[47],K[48]]],P[39]),V.call(H.read(x16,"墙",P[16]),[[H.mul(H.sub(H.read(x5,"挡板",P[5]),K[49],P[43],V),K[50],P[42],V),K[51],H.unary(K[52],true,P[44])],[K[53],K[54],K[55]]],P[41])];}),false,P[17]);V.cost(1,P[18]);x18=H.bind(V,"开球",H.fn("开球",["组","方向"],(x27,x28)=>{V.cost(1,P[45]);const x30=V.call(x29.value,[H.get(V,x27,K[56],P[47]),[H.mul(H.sub(x28,K[57],P[49],V),K[58],P[48],V),K[59],K[60]]],P[46]);V.cost(1,P[50]);return [x30,H.get(V,x27,K[61],P[51]),H.get(V,x27,K[62],P[52]),H.get(V,x27,K[63],P[53]),H.get(V,x27,K[64],P[54]),H.get(V,x27,K[65],P[55])];return null;}),false,P[18]);V.cost(1,P[19]);x19=H.bind(V,"滚动",H.fn("滚动",["组"],(x31)=>{return V.call(x32.value,[x31,H.q(0.025,[0,1,0],"毫秒"),H.read(x0,"零",P[0]),K[66],K[67]],P[56]);}),false,P[19]);V.cost(1,P[20]);x20=H.bind(V,"预看",H.fn("预看",[],()=>{V.cost(1,P[57]);V.call(x33.value,[],P[58]);V.cost(1,P[59]);const x34=V.call(H.read(x17,"布局",P[17]),[],P[60]);V.assign(x6,x34,P[59]);V.cost(1,P[61]);const x35=K[68];V.assign(x10,x35,P[61]);V.cost(1,P[62]);const x36=K[69];V.assign(x12,x36,P[62]);V.cost(1,P[63]);const x37=K[70];V.assign(x13,x37,P[63]);V.cost(1,P[64]);const x38=false;V.assign(x11,x38,P[64]);V.cost(1,P[65]);const x45=H.simulate(V,P[66],{horizon:()=>(H.q(2,[0,1,0],"秒")),byCount:false,interval:()=>(H.q(0.025,[0,1,0],"毫秒")),choice:{t:P[67],values:()=>(H.bin("..",K[71],K[72],P[68],V))},mode:"仅推演",plans:[{name:"方向",run:(x39,x40)=>{V.cost(1,P[69]);if(H.truth(H.eq(x39,K[73],P[70],V),P[69])){V.cost(1,P[71]);const x41=V.call(H.read(x18,"开球",P[18]),[H.read(x6,"世界",P[6]),x40],P[72]);V.assign(x6,x41,P[71]);}}}],rules:[],ranks:[{t:P[73],max:false,label:"",value:(x39,x40)=>(V.call(x42.value,[V.call(x43.value,[H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[74],P[77]),"位置",P[76]),V.call(H.read(x15,"靶心",P[15]),[],P[78])],P[75])],P[74]))}],common:(x39,x40)=>{V.cost(1,P[79]);const x44=H.get(V,V.call(H.read(x19,"滚动",P[19]),[H.read(x6,"世界",P[6])],P[81]),"物体",P[80]);V.assign(x6,x44,P[79]);},watch:(x39,x40)=>(H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[75],P[83]),"位置",P[82]))});V.assign(x7,x45,P[65]);V.cost(1,P[84]);const x46=H.get(V,H.read(x7,"结果",P[7]),"候选",P[85]);V.assign(x8,x46,P[84]);V.cost(1,P[86]);const x47=H.read(x8,"最优",P[8]);V.assign(x9,x47,P[86]);return null;}),false,P[20]);V.cost(1,P[21]);x21=H.bind(V,"发射",H.fn("发射",[],()=>{V.cost(1,P[87]);V.call(x33.value,[],P[88]);V.cost(1,P[89]);const x48=V.call(H.read(x18,"开球",P[18]),[V.call(H.read(x17,"布局",P[17]),[],P[91]),H.read(x9,"选中",P[9])],P[90]);V.assign(x6,x48,P[89]);V.cost(1,P[92]);const x49=K[76];V.assign(x12,x49,P[92]);V.cost(1,P[93]);const x50=K[77];V.assign(x10,x50,P[93]);V.cost(1,P[94]);const x51=true;V.assign(x11,x51,P[94]);V.cost(1,P[95]);V.call(x52.value,[K[78],K[79],K[80],"三角",K[81]],P[96]);return null;}),false,P[21]);V.cost(1,P[22]);x22=H.bind(V,"实测",H.fn("实测",[],()=>{V.cost(1,P[98]);if(H.truth(H.read(x11,"进行中",P[11]),P[98])){V.cost(1,P[99]);const x53=V.call(H.read(x19,"滚动",P[19]),[H.read(x6,"世界",P[6])],P[100]);V.cost(1,P[101]);const x54=H.get(V,x53,"物体",P[102]);V.assign(x6,x54,P[101]);V.cost(1,P[103]);{const x55=H.seq(V,H.get(V,x53,"碰撞",P[104]),P[103]);for(let x56=0;x56<x55.length;x56++){const x57=x55[x56];V.cost(2,P[103]);V.cost(1,P[105]);if(H.truth(H.gt(H.get(V,x57,"冲量",P[107]),K[82],P[106],V),P[105])){V.cost(1,P[108]);const x58=K[83];V.assign(x12,H.add(H.read(x12,"撞击",P[12]),x58,P[108],V),P[108]);V.cost(1,P[109]);V.call(x52.value,[K[84],K[85],K[86],"正弦",K[87]],P[110]);}}}V.cost(1,P[112]);const x59=K[88];V.assign(x10,H.add(H.read(x10,"步数",P[10]),x59,P[112],V),P[112]);V.cost(1,P[113]);if(H.truth(H.eq(H.read(x10,"步数",P[10]),K[89],P[114],V),P[113])){V.cost(1,P[115]);const x60=false;V.assign(x11,x60,P[115]);V.cost(1,P[116]);const x61=H.get(V,H.get(V,H.get(V,H.get(V,H.get(V,H.read(x7,"结果",P[7]),"分支",P[121]),H.read(x9,"选中",P[9]),P[120]),"轨迹",P[119]),K[90],P[118]),"观测",P[117]);V.cost(1,P[122]);const x62=V.call(x42.value,[V.call(x43.value,[x61,H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[91],P[126]),"位置",P[125])],P[124])],P[123]);V.assign(x13,x62,P[122]);V.cost(1,P[127]);const x63=V.call(x42.value,[V.call(x43.value,[V.call(H.read(x15,"靶心",P[15]),[],P[130]),H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[92],P[132]),"位置",P[131])],P[129])],P[128]);V.assign(x14,x63,P[127]);V.cost(1,P[133]);if(H.truth(H.lt(H.read(x14,"落差",P[14]),K[93],P[134],V),P[133])){V.cost(1,P[135]);V.call(x52.value,[K[94],K[95],K[96],"三角",K[97]],P[136]);}}}return null;}),false,P[22]);V.cost(1,P[23]);x23=H.bind(V,"球场",H.fn("球场",[],()=>{V.cost(1,P[138]);V.call(x64.value,[[K[98],K[99],H.unary(K[100],true,P[140])],[K[101],K[102],K[103]],K[104],"#0b122a","#243955",K[105]],P[139]);V.cost(1,P[143]);V.call(x65.value,[[H.unary(K[106],true,P[145]),K[107],H.unary(K[108],true,P[146])],"#daf9ff",K[109],K[110]],P[144]);V.cost(1,P[148]);V.call(x66.value,[[H.unary(K[111],true,P[150]),K[112],K[113]]],P[149]);V.cost(1,P[151]);V.call(x67.value,[[K[114],H.unary(K[115],true,P[153]),K[116]],[K[117],K[118],K[119]],"#172343"],P[152]);V.cost(1,P[155]);V.call(x67.value,[[K[120],H.unary(K[121],true,P[157]),K[122]],[K[123],K[124],K[125]],"#125360"],P[156]);V.cost(1,P[159]);{const x68=H.range(V,H.unary(K[126],true,P[160]),K[127],P[161]);for(let x69=0;x69<x68.size;x69++){const x70=x68.start+x69*x68.step;V.cost(2,P[159]);V.cost(1,P[162]);V.call(x67.value,[[x70,K[128],K[129]],[K[130],K[131],K[132]],"#276f78"],P[163]);V.cost(1,P[165]);V.call(x67.value,[[K[133],K[134],x70],[K[135],K[136],K[137]],"#276f78"],P[166]);}}V.cost(1,P[168]);{const x71=H.range(V,K[138],K[139],P[169]);for(let x72=0;x72<x71.size;x72++){const x73=x71.start+x72*x71.step;V.cost(2,P[168]);V.cost(1,P[170]);const x74=H.get(V,H.read(x6,"世界",P[6]),x73,P[171]);V.cost(1,P[172]);V.call(x67.value,[H.get(V,x74,"位置",P[174]),H.get(V,x74,"尺寸",P[175]),"#364469"],P[173]);V.cost(1,P[177]);V.call(x67.value,[V.call(x75.value,[H.get(V,x74,"位置",P[180]),[K[140],K[141],K[142]]],P[179]),[H.get(V,H.get(V,x74,"尺寸",P[182]),K[143],P[181]),K[144],H.get(V,H.get(V,x74,"尺寸",P[184]),K[145],P[183])],"#5899ae"],P[178]);}}V.cost(1,P[186]);V.call(x67.value,[H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[146],P[189]),"位置",P[188]),H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[147],P[191]),"尺寸",P[190]),"#ff7759"],P[187]);V.cost(1,P[193]);{const x76=H.range(V,K[148],K[149],P[194]);for(let x77=0;x77<x76.size;x77++){const x78=x76.start+x77*x76.step;V.cost(2,P[193]);V.cost(1,P[195]);const x79={value:"#286f79"};V.cost(1,P[197]);if(H.truth(H.eq(H.read(x4,"目标",P[4]),x78,P[198],V),P[197])){V.cost(1,P[199]);const x80="#ffdd85";V.assign(x79,x80,P[199]);}V.cost(1,P[201]);V.call(x81.value,[[H.mul(H.sub(x78,K[150],P[204],V),K[151],P[203],V),K[152],K[153]],K[154],K[155],x79.value,H.read(x0,"零",P[0]),K[156]],P[202]);V.cost(1,P[205]);V.call(x81.value,[[H.mul(H.sub(x78,K[157],P[208],V),K[158],P[207],V),K[159],K[160]],K[161],K[162],"#123c55"],P[206]);V.cost(1,P[210]);V.call(x81.value,[[H.mul(H.sub(x78,K[163],P[213],V),K[164],P[212],V),K[165],K[166]],K[167],K[168],x79.value,H.read(x0,"零",P[0]),K[169]],P[211]);}}V.cost(1,P[214]);const x82=H.get(V,H.get(V,H.read(x6,"世界",P[6]),K[170],P[216]),"位置",P[215]);V.cost(1,P[217]);V.call(x81.value,[[H.get(V,x82,K[171],P[219]),K[172],H.get(V,x82,K[173],P[220])],K[174],K[175],"#102339"],P[218]);V.cost(1,P[222]);V.call(x83.value,[x82,K[176],"#ffefca"],P[223]);V.cost(1,P[225]);V.call(x84.value,[],P[226]);V.cost(1,P[227]);{const x85=H.range(V,K[177],K[178],P[228]);for(let x86=0;x86<x85.size;x86++){const x87=x85.start+x86*x85.step;V.cost(2,P[227]);V.cost(1,P[229]);const x88={value:K[179]};V.cost(1,P[230]);if(H.truth(H.eq(x87,H.read(x9,"选中",P[9]),P[231],V),P[230])){V.cost(1,P[232]);const x89=K[180];V.assign(x88,x89,P[232]);}V.cost(1,P[233]);{const x90=H.range(V,K[181],K[182],P[234]);for(let x91=0;x91<x90.size;x91++){const x92=x90.start+x91*x90.step;V.cost(2,P[233]);V.cost(1,P[235]);if(H.truth((H.truth((!H.truth(H.read(x11,"进行中",P[11]),P[237])),P[236])||H.truth(H.gt(H.add(H.mul(x92,K[183],P[240],V),K[184],P[239],V),H.read(x10,"步数",P[10]),P[238],V),P[236])),P[235])){V.cost(1,P[241]);const x93=H.get(V,H.get(V,H.get(V,H.get(V,H.get(V,H.read(x7,"结果",P[7]),"分支",P[246]),x87,P[245]),"轨迹",P[244]),H.add(H.mul(x92,K[185],P[248],V),K[186],P[247],V),P[243]),"观测",P[242]);V.cost(1,P[249]);const x95=V.call(x94.value,[V.call(x75.value,[x93,[H.unary(K[187],true,P[252]),K[188],K[189]]],P[251])],P[250]);V.cost(1,P[253]);V.call(x96.value,[H.get(V,x95,K[190],P[255]),H.get(V,x95,K[191],P[256]),x88.value,H.get(V,H.read(x3,"颜色",P[3]),x87,P[257])],P[254]);}}}}}return null;}),false,P[23]);V.cost(1,P[258]);V.call(H.read(x20,"预看",P[20]),[],P[259]);return ()=>{V.cost(1,P[260]);if(H.truth(H.read(x11,"进行中",P[11]),P[260])){V.cost(1,P[261]);V.call(x97.value,[H.q(0.025,[0,1,0],"毫秒"),H.read(x22,"实测",P[22])],P[262]);}V.cost(1,P[263]);V.call(H.read(x23,"球场",P[23]),[],P[264]);V.cost(1,P[265]);V.call(x98.value,["三条未来",K[192],K[193],K[194],"#fff4db","左"],P[266]);V.cost(1,P[270]);V.call(x98.value,["2 秒   /   每条 80 步",K[195],K[196],K[197],"#a6ccdb","左"],P[271]);V.cost(1,P[275]);V.call(x99.value,[K[198],K[199],K[200],K[201],"#101a32ed",K[202]],P[276]);V.cost(1,P[278]);V.call(x98.value,["预测终点距靶心",K[203],K[204],K[205],"#fff4db","左"],P[279]);V.cost(1,P[283]);V.call(x98.value,[H.string(V,["推荐   ",H.show(H.get(V,H.read(x2,"方向名",P[2]),H.read(x8,"最优",P[8]),P[286]),P[285]),"    ·    点选可改"],P[285]),K[206],K[207],K[208],"#93adc8","左"],P[284]);V.cost(1,P[289]);{const x100=H.range(V,K[209],K[210],P[290]);for(let x101=0;x101<x100.size;x101++){const x102=x100.start+x101*x100.step;V.cost(2,P[289]);V.cost(1,P[291]);const x104=H.div(V.call(x103.value,[H.mul(H.get(V,H.get(V,H.get(V,H.get(V,H.read(x7,"结果",P[7]),"分支",P[298]),x102,P[297]),"评分",P[296]),K[211],P[295]),K[212],P[294],V)],P[293]),K[213],P[292],V);V.cost(1,P[299]);const x105={value:"#223050"};V.cost(1,P[301]);const x106={value:H.get(V,H.read(x3,"颜色",P[3]),x102,P[302])};V.cost(1,P[303]);if(H.truth(H.eq(H.read(x9,"选中",P[9]),x102,P[304],V),P[303])){V.cost(1,P[305]);const x107=H.get(V,H.read(x3,"颜色",P[3]),x102,P[306]);V.assign(x105,x107,P[305]);V.cost(1,P[307]);const x108="#122037";V.assign(x106,x108,P[307]);}V.cost(1,P[309]);if(H.truth((H.truth(V.call(x109.value,[H.string(V,["",H.show(H.get(V,H.read(x2,"方向名",P[2]),x102,P[313]),P[312]),"       ",H.show(x104,P[312])," m"],P[312]),K[214],H.add(K[215],H.mul(x102,K[216],P[315],V),P[314],V),K[217],K[218],x105.value,x106.value,K[219]],P[311]),P[310])&&H.truth((!H.truth(H.read(x11,"进行中",P[11]),P[316])),P[310])),P[309])){V.cost(1,P[317]);if(H.truth(H.eq(H.read(x10,"步数",P[10]),K[220],P[318],V),P[317])){V.cost(1,P[319]);V.call(H.read(x20,"预看",P[20]),[],P[320]);}V.cost(1,P[321]);const x110=x102;V.assign(x9,x110,P[321]);}}}V.cost(1,P[322]);if(H.truth(V.call(x109.value,["换靶心",K[221],K[222],K[223],K[224],"#334667","#ffffff",K[225]],P[323]),P[322])){V.cost(1,P[327]);const x111=H.rem(H.add(H.read(x4,"目标",P[4]),K[226],P[329],V),K[227],P[328],V);V.assign(x4,x111,P[327]);V.cost(1,P[330]);V.call(H.read(x20,"预看",P[20]),[],P[331]);}V.cost(1,P[332]);if(H.truth(V.call(x109.value,["移挡板",K[228],K[229],K[230],K[231],"#334667","#ffffff",K[232]],P[333]),P[332])){V.cost(1,P[337]);const x112=H.rem(H.add(H.read(x5,"挡板",P[5]),K[233],P[339],V),K[234],P[338],V);V.assign(x5,x112,P[337]);V.cost(1,P[340]);V.call(H.read(x20,"预看",P[20]),[],P[341]);}V.cost(1,P[342]);if(H.truth(H.read(x11,"进行中",P[11]),P[342])){V.cost(1,P[343]);V.call(x98.value,[H.string(V,["第 ",H.show(H.read(x10,"步数",P[10]),P[345])," 步    ·    碰撞 ",H.show(H.read(x12,"撞击",P[12]),P[345])," 次"],P[345]),K[235],K[236],K[237],"#b2d2e8"],P[344]);}else{V.cost(1,P[347]);if(H.truth(H.eq(H.read(x10,"步数",P[10]),K[238],P[348],V),P[347])){V.cost(1,P[349]);V.call(x98.value,[H.string(V,["实测距靶心 ",H.show(H.div(V.call(x103.value,[H.mul(H.read(x14,"落差",P[14]),K[239],P[354],V)],P[353]),K[240],P[352],V),P[351])," m"],P[351]),K[241],K[242],K[243],"#fff6db"],P[350]);V.cost(1,P[356]);V.call(x98.value,[H.string(V,["预测误差 ",H.show(H.div(V.call(x103.value,[H.mul(H.read(x13,"误差",P[13]),K[244],P[361],V)],P[360]),K[245],P[359],V),P[358])," mm"],P[358]),K[246],K[247],K[248],"#5fe7c6"],P[357]);}else{V.cost(1,P[363]);V.call(x98.value,["虚线是推演，球还没动",K[249],K[250],K[251],"#b2d2e8"],P[364]);}}V.cost(1,P[367]);if(H.truth((H.truth(V.call(x109.value,[H.get(V,["发射","再来一次"],V.call(x113.value,[K[252],H.read(x10,"步数",P[10])],P[373]),P[370]),K[253],K[254],K[255],K[256],"#ffe091","#192344",K[257]],P[369]),P[368])&&H.truth((!H.truth(H.read(x11,"进行中",P[11]),P[376])),P[368])),P[367])){V.cost(1,P[377]);V.call(H.read(x21,"发射",P[21]),[],P[378]);}};});})([0,0,0,0,0.36,4,0,1,0,0,0,0,0,0,1,2.64,0.36,3.61,0,0.91,0,0.36,1,0.91,0,4.1,0.38,0,0.23,0.76,10.4,4.1,0.38,0,0.23,0.76,10.4,0,0.38,5.18,8.4,0.76,0.24,0,0.38,5.18,8.4,0.76,0.24,1,1.3,0.43,0.5,1.22,0.86,0.47,0,1,1.46,0,4.2,1,2,3,4,5,2,0.1,0,0,0,0,2,1,0,0,0,0,340,780,0.118,0.59,0.2,1,790,192,0.178,0.62,1,80,79,0,0,0.5,520,1040,0.28,0.56,0,13.3,10.1,0,0,0,42,68,0.41,1,0.31,0.42,0.72,2.48,0,0,0,0.315,0,8.67,0.626,10.98,0,0.08,0,8.31,0.16,10.33,4,4,0.004,0,0.019,0.008,10.16,0,0.004,8.15,0.008,0.019,1,4,0,0.39,0,0,0.038,2,5,5,0,2,1,2.64,0.02,3.61,0.71,0.023,0.97,1,2.64,0.04,3.61,0.56,0.018,1,2.64,0.06,3.61,0.25,0.018,1,0,0,0.034,2,0.373,0.018,0.36,0,2,1.48,3.21,0,39,2,1,2,1,2.48,0,0,0,1,26,32,25,27,64,15,436,14,270,452,18,457,43,21,457,77,15,0,2,0,100,100,454,101,53,234,44,18,80,454,270,112,45,17,1,3,576,270,112,45,17,1,3,571,354,17,80,100,100,571,341,17,10000,10,571,369,17,571,354,17,1,454,394,234,54,21],[{"line":3,"col":1},{"line":4,"col":1},{"line":5,"col":1},{"line":6,"col":1},{"line":7,"col":1},{"line":8,"col":1},{"line":9,"col":1},{"line":10,"col":1},{"line":11,"col":1},{"line":12,"col":1},{"line":13,"col":1},{"line":14,"col":1},{"line":15,"col":1},{"line":16,"col":1},{"line":17,"col":1},{"line":18,"col":1},{"line":19,"col":1},{"line":20,"col":1},{"line":28,"col":1},{"line":32,"col":1},{"line":33,"col":1},{"line":47,"col":1},{"line":53,"col":1},{"line":70,"col":1},{"line":4,"col":17},{"line":5,"col":10},{"line":5,"col":15},{"line":5,"col":20},{"line":6,"col":9},{"line":6,"col":19},{"line":6,"col":29},{"line":18,"col":18},{"line":18,"col":15},{"line":19,"col":16},{"line":21,"col":5},{"line":22,"col":4},{"line":22,"col":6},{"line":23,"col":4},{"line":24,"col":4},{"line":25,"col":4},{"line":25,"col":13},{"line":26,"col":4},{"line":26,"col":12},{"line":26,"col":9},{"line":26,"col":22},{"line":29,"col":3},{"line":29,"col":13},{"line":29,"col":15},{"line":29,"col":26},{"line":29,"col":23},{"line":30,"col":3},{"line":30,"col":10},{"line":30,"col":15},{"line":30,"col":20},{"line":30,"col":25},{"line":30,"col":30},{"line":32,"col":16},{"line":34,"col":3},{"line":34,"col":7},{"line":35,"col":3},{"line":35,"col":8},{"line":36,"col":3},{"line":36,"col":9},{"line":36,"col":15},{"line":36,"col":21},{"line":37,"col":3},{"line":37,"col":6},{"line":38,"col":5},{"line":38,"col":14},{"line":38,"col":20},{"line":38,"col":26},{"line":38,"col":32},{"line":38,"col":37},{"line":41,"col":5},{"line":41,"col":14},{"line":41,"col":18},{"line":41,"col":24},{"line":41,"col":21},{"line":41,"col":30},{"line":39,"col":10},{"line":39,"col":19},{"line":39,"col":15},{"line":40,"col":13},{"line":40,"col":10},{"line":44,"col":3},{"line":44,"col":8},{"line":45,"col":3},{"line":48,"col":3},{"line":48,"col":7},{"line":49,"col":3},{"line":49,"col":8},{"line":49,"col":11},{"line":50,"col":3},{"line":50,"col":9},{"line":50,"col":15},{"line":51,"col":3},{"line":51,"col":5},{"line":51,"col":20},{"line":54,"col":3},{"line":55,"col":5},{"line":55,"col":12},{"line":56,"col":5},{"line":56,"col":10},{"line":57,"col":5},{"line":57,"col":15},{"line":58,"col":7},{"line":58,"col":15},{"line":58,"col":12},{"line":58,"col":22},{"line":58,"col":29},{"line":58,"col":31},{"line":58,"col":46},{"line":60,"col":5},{"line":61,"col":5},{"line":61,"col":10},{"line":62,"col":7},{"line":63,"col":7},{"line":63,"col":28},{"line":63,"col":24},{"line":63,"col":21},{"line":63,"col":17},{"line":63,"col":14},{"line":64,"col":7},{"line":64,"col":13},{"line":64,"col":17},{"line":64,"col":26},{"line":64,"col":23},{"line":65,"col":7},{"line":65,"col":13},{"line":65,"col":17},{"line":65,"col":20},{"line":65,"col":28},{"line":65,"col":25},{"line":66,"col":7},{"line":66,"col":12},{"line":66,"col":19},{"line":66,"col":21},{"line":66,"col":36},{"line":71,"col":3},{"line":71,"col":7},{"line":71,"col":16},{"line":71,"col":34},{"line":71,"col":44},{"line":72,"col":3},{"line":72,"col":7},{"line":72,"col":9},{"line":72,"col":17},{"line":72,"col":24},{"line":73,"col":3},{"line":73,"col":7},{"line":73,"col":9},{"line":74,"col":3},{"line":74,"col":7},{"line":74,"col":11},{"line":74,"col":40},{"line":75,"col":3},{"line":75,"col":7},{"line":75,"col":11},{"line":75,"col":38},{"line":76,"col":3},{"line":76,"col":10},{"line":76,"col":12},{"line":77,"col":5},{"line":77,"col":9},{"line":77,"col":42},{"line":78,"col":5},{"line":78,"col":9},{"line":78,"col":41},{"line":80,"col":3},{"line":80,"col":11},{"line":81,"col":5},{"line":81,"col":12},{"line":82,"col":5},{"line":82,"col":9},{"line":82,"col":12},{"line":82,"col":18},{"line":82,"col":22},{"line":83,"col":5},{"line":83,"col":9},{"line":83,"col":13},{"line":83,"col":16},{"line":83,"col":38},{"line":83,"col":35},{"line":83,"col":53},{"line":83,"col":50},{"line":83,"col":58},{"line":85,"col":3},{"line":85,"col":7},{"line":85,"col":13},{"line":85,"col":10},{"line":85,"col":22},{"line":85,"col":19},{"line":85,"col":26},{"line":86,"col":3},{"line":86,"col":11},{"line":87,"col":5},{"line":87,"col":10},{"line":88,"col":5},{"line":88,"col":10},{"line":88,"col":16},{"line":88,"col":18},{"line":89,"col":5},{"line":89,"col":9},{"line":89,"col":16},{"line":89,"col":13},{"line":90,"col":5},{"line":90,"col":9},{"line":90,"col":16},{"line":90,"col":13},{"line":90,"col":44},{"line":91,"col":5},{"line":91,"col":9},{"line":91,"col":16},{"line":91,"col":13},{"line":93,"col":3},{"line":93,"col":13},{"line":93,"col":10},{"line":94,"col":3},{"line":94,"col":7},{"line":94,"col":11},{"line":94,"col":23},{"line":94,"col":40},{"line":95,"col":3},{"line":95,"col":7},{"line":95,"col":16},{"line":96,"col":3},{"line":96,"col":7},{"line":97,"col":3},{"line":97,"col":11},{"line":98,"col":5},{"line":99,"col":5},{"line":99,"col":9},{"line":99,"col":16},{"line":100,"col":5},{"line":100,"col":13},{"line":101,"col":7},{"line":101,"col":16},{"line":101,"col":10},{"line":101,"col":23},{"line":101,"col":21},{"line":101,"col":19},{"line":102,"col":9},{"line":102,"col":32},{"line":102,"col":25},{"line":102,"col":22},{"line":102,"col":19},{"line":102,"col":16},{"line":102,"col":29},{"line":102,"col":27},{"line":103,"col":9},{"line":103,"col":17},{"line":103,"col":21},{"line":103,"col":26},{"line":104,"col":9},{"line":104,"col":10},{"line":104,"col":12},{"line":104,"col":17},{"line":104,"col":26},{"line":109,"col":1},{"line":109,"col":3},{"line":111,"col":3},{"line":111,"col":12},{"line":111,"col":16},{"line":112,"col":3},{"line":112,"col":5},{"line":113,"col":3},{"line":113,"col":5},{"line":113,"col":6},{"line":113,"col":22},{"line":113,"col":32},{"line":114,"col":3},{"line":114,"col":5},{"line":114,"col":6},{"line":114,"col":35},{"line":114,"col":45},{"line":115,"col":3},{"line":115,"col":5},{"line":115,"col":21},{"line":116,"col":3},{"line":116,"col":5},{"line":116,"col":6},{"line":116,"col":26},{"line":116,"col":36},{"line":117,"col":3},{"line":117,"col":5},{"line":117,"col":6},{"line":117,"col":16},{"line":117,"col":46},{"line":117,"col":56},{"line":118,"col":3},{"line":118,"col":11},{"line":119,"col":5},{"line":119,"col":33},{"line":119,"col":13},{"line":119,"col":28},{"line":119,"col":25},{"line":119,"col":22},{"line":119,"col":19},{"line":119,"col":16},{"line":120,"col":5},{"line":120,"col":10},{"line":121,"col":5},{"line":121,"col":12},{"line":122,"col":5},{"line":122,"col":10},{"line":122,"col":16},{"line":122,"col":20},{"line":122,"col":25},{"line":122,"col":27},{"line":123,"col":5},{"line":123,"col":64},{"line":123,"col":12},{"line":123,"col":13},{"line":123,"col":18},{"line":123,"col":43},{"line":123,"col":45},{"line":123,"col":66},{"line":123,"col":74},{"line":123,"col":79},{"line":123,"col":86},{"line":123,"col":88},{"line":123,"col":94},{"line":125,"col":3},{"line":125,"col":10},{"line":125,"col":11},{"line":125,"col":32},{"line":125,"col":42},{"line":126,"col":5},{"line":126,"col":14},{"line":126,"col":11},{"line":126,"col":17},{"line":126,"col":19},{"line":128,"col":3},{"line":128,"col":10},{"line":128,"col":11},{"line":128,"col":32},{"line":128,"col":42},{"line":129,"col":5},{"line":129,"col":14},{"line":129,"col":11},{"line":129,"col":17},{"line":129,"col":19},{"line":131,"col":3},{"line":132,"col":5},{"line":132,"col":7},{"line":132,"col":8},{"line":132,"col":48},{"line":133,"col":8},{"line":133,"col":13},{"line":134,"col":5},{"line":134,"col":7},{"line":134,"col":8},{"line":134,"col":28},{"line":134,"col":20},{"line":134,"col":23},{"line":134,"col":48},{"line":135,"col":5},{"line":135,"col":7},{"line":135,"col":8},{"line":135,"col":29},{"line":135,"col":19},{"line":135,"col":22},{"line":135,"col":49},{"line":137,"col":5},{"line":137,"col":7},{"line":137,"col":8},{"line":137,"col":32},{"line":139,"col":3},{"line":139,"col":74},{"line":139,"col":10},{"line":139,"col":24},{"line":139,"col":12},{"line":139,"col":17},{"line":139,"col":27},{"line":139,"col":50},{"line":139,"col":60},{"line":139,"col":76},{"line":139,"col":84},{"line":139,"col":86}]))});</script></body></html>

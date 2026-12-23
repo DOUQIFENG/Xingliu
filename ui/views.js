@@ -97,7 +97,7 @@
       const r=rows[chosen],header=d.成功?(d.已执行步数?'已采用':'仅推演')+' · '+d.方案:'所有方案均未通过';
       const total=d.按步?d.步数+' 步':fmt(d.每步秒数*d.步数)+' 秒';
       const desc='推演 '+total+'，'+(d.已执行步数?'已执行 '+d.已执行步数+' 步':'未改变状态');
-      const note=r.通过?(d.方案===r.名称?'按优先条件选中':'通过约束，未胜出')+'　评分 '+r.评分.map(show).join(' / '):
+      const note=r.通过?(d.方案===r.名称?'按优先条件选中':esc(r.判定||'通过约束，未胜出'))+'　评分 '+r.评分.map(show).join(' / '):
         '第 '+r.淘汰步+' 步淘汰 · '+esc(r.原因)+'（第 '+r.行+' 行）';
       const table=r.轨迹.map(p=>`<div class="track-row"><time>${clock(p.步)}</time><span>${Object.entries(parts(p.观测)).map(([k,value])=>`<span>${esc(k)} <b>${show(value)}</b></span>`).join('')}</span></div>`).join('');
       node.innerHTML=`<div class="monitor-title"><span>ICA　/　决策回放</span><small>${esc(desc)}</small></div>

@@ -1,8 +1,34 @@
   // Host-independent protocol. Only confirmed frames are allowed to emit effects.
   function installGame(vm,def){
     const zero=[0,0,0];
+    const label=(name,t)=>{
+      if(!string(name,t).trim()||name.length>64)fail(t,'时刻名需要 1 到 64 个字符。');
+      return name;
+    };
+    def('支持时刻 canMarkTime',0,()=>!!vm.rewindable);
+    def('已有时刻 hasMoment',1,([name],t)=>vm.marks.has(label(name,t)));
+    def('回溯数据 returnData',0,()=>vm.returnData);
+    function request(name,t,save,data=null){
+      visible(t);label(name,t);
+      if(vm.fixedBusy)fail(t,'请在定步更新结束后操作时刻。');
+      if(!vm.rewindable)fail(t,'时刻需要能建立快照的单入口游戏，请先判断 支持时刻()。');
+      if(vm.pendingMark!==null||vm.pendingJump!==null)fail(t,'一帧只能保存或返回一个时刻。');
+      if(save){
+        if(!vm.marks.has(name)&&vm.marks.size>=8)guard(t,'最多保留 8 个命名时刻。重用同名时刻可以更新它。');
+        vm.pendingMark=name;
+      }else{
+        if(!vm.marks.has(name))return false;
+        const count={n:0};
+        encode(data,t,count);
+        if(count.n>1024||count.chars>16384)guard(t,'回溯数据最多 1024 个值和 16384 个字符。');
+        vm.cost(count.n,t);vm.pendingJump={name,data};
+      }
+      return true;
+    }
+    def('保存时刻 markTime',1,([name],t)=>request(name,t,true));
+    def('回到时刻 returnTo',1,([name,data],t)=>request(name,t,false,data),2);
     function visible(t){
-      if(vm.tx||vm.checking||vm.viewMode||!vm.inFrame)fail(t,'三维绘图、游戏按钮和声音只能放在游戏或每帧逻辑中，不能放进预演。');
+      if(vm.tx||vm.checking||vm.viewMode||!vm.inFrame)fail(t,'三维绘图、时刻、游戏按钮和声音只能放在游戏或每帧逻辑中，不能放进预演。');
     }
     function color(x,t){
       if(!/^#[\da-f]{6}$/i.test(string(x,t)))fail(t,'三维颜色使用六位十六进制，例如 "#ff815d"。');

@@ -5,6 +5,14 @@ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const clone=x=>JSON.parse(JSON.stringify(x)),pretty=x=>JSON.stringify(x,null,2),time=t=>new Date(t).toLocaleString('zh-CN',{hour12:false});
 const local='xingliu-06-studio/',cached=new Map(),example=n=>demos.find(p=>p.name===n);
 const store=(()=>{try{localStorage.setItem(local+'test','1');localStorage.removeItem(local+'test');return localStorage;}catch{return null;}})();
+// Keep previous built-ins, user edits and their histories accessible by name.
+for(const d of demos){
+  if(!['race','physics','orders'].includes(d.demo))continue;
+  try{
+    const old=JSON.parse(store?.getItem(local+'p/'+d.name)||'null');
+    if(old&&!old.project?.files?.some(f=>f.src.includes('候选 ')))d.name+=' 0.10';
+  }catch{}
+}
 const src=$('source'),panel=$('panel');
 let p,index=0,log=[],obs,result,tab='results',serial=0,timer,notify,worker,session,busy=false,task=0,promises=new Map(),saved='';
 const categories={ANSWERED:'作者补充了样例',GOAL:'更改目标',EXPERIMENT:'推演记录',COMMITTED:'采用并复验',RELOCKED:'重新核验',REVISED:'恢复历史版本'};
@@ -84,7 +92,7 @@ function paint(){
     for(const a of X.highlight(text)){
       if(a.end<=a.start||a.start<i)continue;
       out+=esc(text.slice(i,a.start));
-      const t=esc(text.slice(a.start,a.end)),cl=/^(目标|想象未来|方案|每步|始终|保证|观察|优先|采用|首步|最优未来|仅推演|第几步)$/.test(t)?'kw':['num','str','comment'].includes(a.k)?a.k:['id','nl'].includes(a.k)?'':a.v!=null?'kw':'sign';
+      const t=esc(text.slice(a.start,a.end)),cl=/^(目标|想象未来|候选|方案|每步|始终|保证|观察|优先|采用|首步|最优未来|仅推演|第几步)$/.test(t)?'kw':['num','str','comment'].includes(a.k)?a.k:['id','nl'].includes(a.k)?'':a.v!=null?'kw':'sign';
       out+=cl?`<span class="${cl}">${t}</span>`:t;i=a.end;
     }
     out+=esc(text.slice(i));
@@ -187,7 +195,7 @@ function results(){
   const title=d.op==='ANSWER'?'推荐 '+d.id+' · '+(plan.branches.find(b=>b.id===d.id)?.mode==='baseline'?'保留当前写法':'通过验收'):d.op==='QUESTION'?'需要你的判断':'等待更多证据';
   const ask=q&&d.op==='QUESTION'?`<h3 class="subsection">${esc(X.ica.invoke(q.name,q.args))} 应该得到多少？</h3><div class="row">${q.choices.map((c,i)=>`<button class="outline" data-answer="${i}">${esc(c.value)}</button>`).join('')}<button class="outline" data-answer="other">自己填</button></div><p>选择后将追加一条样例并重新推演。</p>`:'';
   const f=plan.audit?.finding;
-  const temporal=p.files.some(a=>a.src.includes('想象未来'))?'<div class="notice good"><h2>时间分支 · 决策回放</h2><p>'+esc(p.demo==='race'?'对手每次比较四条车道的未来两秒。点预览进入车库，在驾驶.xing 的换道函数里修改评分。':p.demo==='physics'?'换靶心或移动挡板，比较三条预测路径。选一条发射，检查实际落点与预测的差距。':p.demo==='future'?'拖动初始生命，或用加号从 6 调到 7。点任一战术对照每秒结果。轻触战场，再走一步。':p.demo==='orders'?'点自动派单，看每种线路的库存、运费和淘汰原因。可以撤销、重做或切换到网页。':'用预览运行当前代码。执行决策后会显示分支、观测值与淘汰原因。')+'</p><button class="primary" data-act="see">运行并查看决策</button></div>':'';
+  const temporal=p.files.some(a=>a.src.includes('想象未来'))?'<div class="notice good"><h2>时间分支 · 决策回放</h2><p>'+esc(p.demo==='race'?'点「预判练习」比较接下来一秒的四种驾驶方式。可以换条路线重试，实跑记录会一起显示。在预判.xing 修改候选和评分。':p.demo==='physics'?'换靶心或移动挡板，比较三条预测路径。选一条发射，检查实际落点与预测的差距。':p.demo==='future'?'拖动初始生命，或用加号从 6 调到 7。点任一战术对照每秒结果。轻触战场，再走一步。':p.demo==='orders'?'点自动派单，看每种线路的库存、运费和淘汰原因。可以撤销、重做或切换到网页。':'用预览运行当前代码。执行决策后会显示分支、观测值与淘汰原因。')+'</p><button class="primary" data-act="see">运行并查看决策</button></div>':'';
   const head=f?auditHead(f):temporal+objectiveCards()+(obs?.fps?'<div class="notice"><h2>帧率目标 '+obs.fps+' FPS</h2><p>实时预览按帧间隔调整画布像素数量。设备、浏览器或逻辑耗时仍可能限制帧率。</p><button class="primary" data-act="see">查看实时表现</button></div>':'');
   return `${head}${f?'':`<div class="notice ${d.id?'good':'challenge'}"><h2>${title}</h2><p>${esc(d.why)}${d.id?' 你的源码尚未改动。':''}</p>${ask}</div>`}${portability()}
     <div class="row"><b>${plan.branches.filter(b=>b.ok).length} / ${plan.branches.length} 个方案通过</b><span class="sub">整轮 ${elapsed.toFixed(1)} ms</span></div>
@@ -275,7 +283,7 @@ function exportHTML(){
 function frame(title,html){
   const timeView=['future','orders','race','physics'].includes(p.demo)&&!title.startsWith('单文件');
   $('close').textContent=timeView?'查看源码 ×':'关闭 ×';
-  modal(timeView?'星流 0.9　/　'+p.name:title,'<iframe title="交互程序" sandbox="allow-scripts allow-downloads allow-modals"></iframe>',true);
+  modal(timeView?'星流 0.10　/　'+p.name:title,'<iframe title="交互程序" sandbox="allow-scripts allow-downloads allow-modals"></iframe>',true);
   $('inside').querySelector('iframe').srcdoc=html;
 }
 on('preview',()=>frame('程序预览 · 独立临时状态',exportHTML()));
@@ -329,7 +337,7 @@ $('picker').onchange=guard(async()=>{
   persist();await open(v);say('已作为独立项目导入。');
 });
 on('help',()=>{
-  modal('在星流中编写与验证','<h3>三维游戏</h3><p>试试「逐暮」和「物理试验场」。在预览页点「查看源码」返回工作台。使用 场景3D 设置相机，在模型之后画按钮。定步更新 让物理按固定间隔运行，想象未来 可以预演碰撞。点「导出」选「导出程序」可生成包含运行时的 HTML。</p><h3>运行时决策</h3><p>「想象未来」让各方案从同一时刻出发。「每步」在方案执行后运行，「始终」逐步检查，「保证」只检查终点。「观察」生成轨迹，「优先」从上到下比较。选择「采用 首步」「采用 最优未来」或「采用 仅推演」。在预览里点方案，查看淘汰原因和所在行。</p><h3>主动发现分歧</h3><p>隐藏伤害中，所有测试都通过了。点橙色格查看输入与结果，选择你希望的行为。系统会加上样例并复验，确认后可以导出 Python 或 JavaScript 回归测试。</p><h3>用目标生成函数</h3><pre class="data">目标 箱数(件数 在 0..240) 最小 0..20 预算 0 => 结果 * 12 >= 件数</pre><p>声明可行结果和输入边界。预算只限制查表数据字节，超出输入范围会报错。在自动装箱示例中直接试用。</p><h3>一个完整的修改过程</h3><p>在星港防线查看第 7 行的反例，点推荐方案的“采用并复验”，再点“预览”。在历史页可以恢复已采用版本。要保留原始示例，可用下方按钮复制一份。</p><h3>给程序写规则</h3><pre class="data">函数 价格(件数) = 待补\n样例 价格(1) => 8\n样例 价格(2) => 16\n样例 价格(3) => 24\n保证 价格(0..20) => 结果 >= 0</pre><p>待补用于数值公式。保证检查含首尾的整数区间，全项目最多 4096 组。结果有歧义时，继续补样例。函数、动作和变量在整个项目共享命名空间。</p><h3>观察你的改动</h3><p>选集市结算比较运行耗时，选精准靠岸测试游戏参数。勾选“停笔后自动推演”可在修改后复测。Ctrl + Enter 也能启动。单文件工作台保留语法手册、动画调试和桌面导出。</p><h3>验证边界</h3><p>通过代表当前声明和有限回放相符。没有覆盖的输入、设备帧率和真实用户行为仍需测量。历史保存在本机，建议经常导出备份。</p>'+(example(p.name)?'<button class="outline" id="copy">复制初始示例</button>':''));
+  modal('在星流中编写与验证','<h3>三维游戏</h3><p>试试「逐暮」和「物理试验场」。在预览页点「查看源码」返回工作台。使用 场景3D 设置相机，在模型之后画按钮。定步更新 让物理按固定间隔运行，想象未来 可以预演碰撞。点「导出」选「导出程序」可生成包含运行时的 HTML。</p><h3>候选与回溯</h3><p>用「候选 路线 在 车道」让每条车道共用一套规则。结果.候选 是选中的值，结果.分支[i].判定 解释评分。游戏中用 保存时刻("起点") 记住当前帧。以后调用 回到时刻("起点",成绩)，恢复后第一帧可以用 回溯数据() 读取成绩。</p><h3>运行时决策</h3><p>「想象未来」让各方案从同一时刻出发。「每步」在方案执行后运行，「始终」逐步检查，「保证」只检查终点。「观察」生成轨迹，「优先」从上到下比较。选择「采用 首步」「采用 最优未来」或「采用 仅推演」。在预览里点方案，查看淘汰原因和所在行。</p><h3>主动发现分歧</h3><p>隐藏伤害中，所有测试都通过了。点橙色格查看输入与结果，选择你希望的行为。系统会加上样例并复验，确认后可以导出 Python 或 JavaScript 回归测试。</p><h3>用目标生成函数</h3><pre class="data">目标 箱数(件数 在 0..240) 最小 0..20 预算 0 => 结果 * 12 >= 件数</pre><p>声明可行结果和输入边界。预算只限制查表数据字节，超出输入范围会报错。在自动装箱示例中直接试用。</p><h3>一个完整的修改过程</h3><p>在星港防线查看第 7 行的反例，点推荐方案的“采用并复验”，再点“预览”。在历史页可以恢复已采用版本。要保留原始示例，可用下方按钮复制一份。</p><h3>给程序写规则</h3><pre class="data">函数 价格(件数) = 待补\n样例 价格(1) => 8\n样例 价格(2) => 16\n样例 价格(3) => 24\n保证 价格(0..20) => 结果 >= 0</pre><p>待补用于数值公式。保证检查含首尾的整数区间，全项目最多 4096 组。结果有歧义时，继续补样例。函数、动作和变量在整个项目共享命名空间。</p><h3>观察你的改动</h3><p>选集市结算比较运行耗时，选精准靠岸测试游戏参数。勾选“停笔后自动推演”可在修改后复测。Ctrl + Enter 也能启动。单文件工作台保留语法手册、动画调试和桌面导出。</p><h3>验证边界</h3><p>通过代表当前声明和有限回放相符。没有覆盖的输入、设备帧率和真实用户行为仍需测量。历史保存在本机，建议经常导出备份。</p>'+(example(p.name)?'<button class="outline" id="copy">复制初始示例</button>':''));
   if($('copy'))on('copy',async()=>{const project=clone(example(p.name));let i=1;while(projects().includes(project.name))project.name=p.name+' '+(++i);close();persist();await open({project},true);});
 });
 $('showcase').onclick=guard(async e=>{

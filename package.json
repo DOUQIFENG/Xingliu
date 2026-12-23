@@ -1,6 +1,6 @@
 {
   "name": "xingliu-lab",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "description": "星流 · 原生时间想象项目工作台、跨文件验收与对照实验",
   "main": "engine.js",
@@ -18,6 +18,7 @@
     "compare": "node comparison/check.js",
     "evidence": "node validation/evidence.js",
     "compare:04": "node validation/compare.js",
+    "bench:race": "node bench/race.js",
     "bench:edits": "node bench/edits.js"
   }
 }

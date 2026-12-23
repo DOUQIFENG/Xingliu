@@ -87,3 +87,14 @@ test('named audio reuses a voice, pans and releases it; fades effects and noise 
  m.play('effect','',400,49,.3,'noise',.31,0);
  a.ok(voices[1].ended>2.2);m.quiet();a.ok(voices[1].ended<2.1);
 });
+test('a phone-sized export previews, scrubs, tests and compares real results after a quick tap',()=>{
+  const s=screen();s.launch('Duskline');
+  const touch=(x,y)=>{s.pointer('down',8,x,y);s.pointer('up',8);s.advance();s.advance();};
+  a.ok(s.labels.includes('预判练习'));touch(351,419);
+  a.ok(s.labels.includes('选择驾驶方案'));touch(177,437);a.ok(s.labels.includes('0.5 秒'));
+  touch(421,86);touch(565,430);
+  for(let k=0;k<22;k++)s.advance(66);
+  a.equal(s.get('error').textContent,'');a.ok(s.labels.includes('发生碰撞'));
+  touch(247,347);s.advance();
+  a.ok(s.labels.some(s=>/实跑.*碰撞 1 次/.test(s)));
+});
