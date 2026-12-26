@@ -20,7 +20,7 @@ def bone(n,p,parent=None,size=.08):
  if parent:b.parent=arm.edit_bones[parent]
 H,T,N,C,E='Hips','Chest','Head','Cloth','Lids'
 bone(H,(0,.89,0));bone(T,(0,1,0),H,.31);bone(N,(0,1.432,0),T,.27)
-bone(C,(0,1.34,-.12),T);bone(E,(0,1.537,.115),N,.032)
+bone(C,(0,1.34,-.12),T);bone(E,(0,1.533,.115),N,.032)
 for s,c in [(1,'L'),(-1,'R')]:
  bone('Lock'+c,(.113*s,1.587,.0355),N)
  bone('Thigh'+c,(.087*s,.89,0),H,.18)
@@ -34,6 +34,7 @@ for i in range(4):bone('Ribbon'+str(i),(-.068-.059*i,1.39-.051*i,-.129-.179*i),T
 bpy.ops.object.mode_set(mode='OBJECT')
 # Distinct dye / metal and ink materials keep the artwork editable in the DCC.
 palette=dict(skin='ffdbbf',shadow='ed9a84',blush='f9b699',lip='9d4840',sclera='fffaf2',liner='351f29',umber='7a3721',honey='dc7620',sunlit='ffcc49',spark='fffef8',hair='0b1d31',ocean='10344d',wave='164962',tuft='2b6179',glint='5f97a4',ink='101929',blue='1a3153',seam='38567c',deep='131c31',leg='222a40',ivory='ffedd4',fold='cfad96',porcelain='fff8e9',scarf='d54818',silk='ff762e',rust='9f2b14',gold='ecac51',light='ffdf84',bronze='a96129',jewel='46d9ce',hide='582d24',saddle='87442a',edge='bd6935',sole='291d24',glove='322536')
+palette.update(neck='f2ad91',portray='ffffff',hair='102039',ocean='123451',wave='1b4869',tuft='377599',glint='74bbd3',scarf='cb4d21',silk='ff8c42',braid='265a79',sunset='fea564')
 keys=list(palette);V=[];F=[];M=[];weights=[];flat=[]
 def v(p,j):
  V.append(vec(p));weights.append(j if isinstance(j,dict) else {j:1});return len(V)-1
@@ -103,69 +104,36 @@ def compass(j,x,y,z,r,side=1):
    polygon(j,'light' if t>0 else 'gold',[(x,y,z1+side*.006),(x+length*rx,y+length*ry,z1),(x+length*(.19*rx+.18*t*ry),y+length*(.19*ry-.18*t*rx),z1)])
  gem(j,'jewel',(x,y,z+side*.007),(.16*r,.16*r,.005))
 # Sculpted forehead, cheek, chin and nose bridge. Surface coordinates are shared by the eyelids.
-profile=spline([(1.432,.006,.015,.080),(1.439,.028,.037,.066),(1.452,.054,.061,.051),(1.472,.083,.087,.036),(1.496,.104,.106,.021),(1.525,.116,.117,.010),(1.557,.122,.126,.001),(1.59,.125,.132,-.005),(1.629,.122,.128,-.009),(1.668,.099,.108,-.014),(1.698,.054,.068,-.016),(1.71,.006,.012,-.014)],3)
-def nose(x,y):return .0152*exp(-(x/.011)**2-((y-1.509)/.011)**2)+.0042*exp(-(x/.013)**2-((y-1.528)/.027)**2)
+profile=spline([(1.432,.006,.015,.080),(1.439,.025,.037,.066),(1.452,.052,.061,.051),(1.472,.079,.087,.036),(1.496,.101,.106,.021),(1.525,.116,.117,.010),(1.557,.122,.126,.001),(1.59,.125,.132,-.005),(1.629,.122,.128,-.009),(1.668,.099,.108,-.014),(1.698,.054,.068,-.016),(1.71,.006,.012,-.014)],3)
+def nose(x,y):return .0128*exp(-(x/.011)**2-((y-1.509)/.011)**2)+.0042*exp(-(x/.013)**2-((y-1.528)/.027)**2)
 def zface(x,y):
  rx,rz,z=interp(profile,y);return z+rz*sqrt(max(0,1-(x/rx)**2))+nose(x,y)
-shell(N,'skin',[(y,rx,rz,0,z) for y,rx,rz,z in profile],72,func=lambda x,y,z,a:(x,y,z+(nose(x,y) if cos(a)>0 else 0)))
-def line(j,m,ps,depth,k=3):
- points=spline(ps,k)
- strand(j,m,[(x,y,zface(x,y)+depth,max(.00008,r)) for x,y,r in points],6,width=(0,1,0),thin=.53)
-def ellipse(j,m,x,y,rx,ry,z,turn=0,n=20):
- center=v((x,y,zface(x,y)+z),j);ids=[]
- for i in range(n):
-  a=i*TAU/n
-  u=x+cos(a)*rx*cos(turn)-sin(a)*ry*sin(turn);w=y+sin(a)*ry*cos(turn)+cos(a)*rx*sin(turn)
-  ids.append(v((u,w,zface(u,w)+z),j))
- for i in range(n):face([center,ids[i-1],ids[i]],m)
+# Unwrap the face over the skull. Each lid follows the same lattice,
+# so when the eye closes, clean skin above and below fills the crease.
+UV={}
+image=bpy.data.images.load(str(base/'face.png'))
+image.name='Amber · Aster';image.pack()
+portrait=[(1.432,.995),(1.46,.902),(1.481,.775),(1.504,.666),(1.529,.511),(1.55,.422),(1.571,.332),(1.588,.263),(1.63,.075),(1.71,.005)]
+vertical=sorted(set([y for y,*_ in profile if y<1.528 or y>1.589]+[1.529,1.531,1.535,1.540,1.546,1.552,1.557,1.562,1.567,1.570,1.571,1.572,1.577,1.582,1.589]))
+prev=None
+for y in vertical:
+ rx,rz,z=interp(profile,y);cur=[]
+ for i in range(96):
+  a=i*TAU/96;x=rx*sin(a);front=cos(a)>=0
+  q=z+rz*cos(a)+(nose(x,y) if front else 0)
+  w=E if front and .014<abs(x)<.111 and 1.529<y<1.571 else N
+  idx=v((x,y,q),w)
+  u=.5+4.28*x+.054*exp(-(x/.021)**2-((y-1.504)/.008)**2)
+  UV[idx]=(min(.997,max(.003,u)),1-interp(portrait,y)[0]) if front else (.007,.974)
+  cur.append(idx)
+ if not prev:face(cur[::-1],'portray',False)
+ addrow(prev,cur,'portray');prev=cur
+face(prev,'portray',False)
 for s in [-1,1]:
- # An ink line beneath the sclera becomes visible as the lids retract.
- line(N,'liner',[(s*x,y,d) for x,y,d in [(.024,1.545,.0002),(.047,1.541,.00119),(.063,1.541,.00156),(.079,1.545,.00162),(.085,1.548,.00023)]],.00065)
- gem(N,'skin',(.119*s,1.529,-.003),(.017,.028,.017),12,7)
+ gem(N,'skin',(.118*s,1.529,-.003),(.017,.028,.017),12,7)
  gem(N,'gold',(.126*s,1.503,.004),(.008,.009,.007))
  gem(N,'jewel',(.126*s,1.485,.004),(.004,.012,.004),6,5)
- # A curved almond shape and amber iris with an intentionally shaded upper rim.
- sh=[(.019,1.544,1.544),(.027,1.555,1.535),(.041,1.563,1.528),(.059,1.566,1.527),(.074,1.565,1.532),(.086,1.559,1.543),(.09,1.555,1.555)]
- def eyelid(x):
-  return interp(sh,x)
- def eye_fill(m,left,right,z,border=None,n=32):
-  prev=None
-  for k in range(n+1):
-   x=left+(right-left)*k/n
-   hi,lo=eyelid(x)
-   if border:
-    u,w=border(x);hi=min(hi,u);lo=max(lo,w)
-   if hi<lo:prev=None;continue
-   ids=[v((s*x,y,zface(s*x,y)+z),E) for y in (lo,hi)]
-   addrow(prev,ids,m,False,s==1);prev=ids
- eye_fill('sclera',.019,.09,.0011)
- for j,(m,rx,ry,u) in enumerate([('liner',.0194,.0232,1.5495),('umber',.0174,.0211,1.549),('honey',.0166,.017,1.544),('sunlit',.0134,.01,1.538)]):
-  def section(x):
-   h=ry*max(0,1-((x-.053)/rx)**2)**.5
-   return (u+h,u-h)
-  eye_fill(m,.053-rx,.053+rx,.00165+.00043*j,section,28)
- ellipse(E,'liner',s*.053,1.549,.0098,.0147,.0036)
- ellipse(E,'umber',s*.053,1.542,.0069,.008,.004)
- ellipse(E,'liner',s*.053,1.548,.0065,.0105,.0043)
- ellipse(E,'spark',.053*s-.0083,1.557,.0054,.0057,.0052)
- ellipse(E,'spark',.053*s+.0097,1.536,.00265,.0024,.0054)
- ellipse(E,'spark',.053*s-.013,1.547,.0012,.0014,.005)
- for a in [.24,.9,2.1,2.57]:
-  ellipse(E,'light',s*(.053+.014*cos(a)),1.545-.014*sin(a),.00084,.00195,.005,-s*a)
- line(E,'liner',[(s*x,y,w) for (x,y,w) in [(.018,1.545,.00015),(.033,1.56,.0014),(.055,1.566,.00285),(.072,1.566,.00335),(.087,1.561,.0032),(.098,1.566,.00014)]],.0042)
- line(E,'liner',[(.090*s,1.561,.003),(.087*s,1.546,.0016),(.076*s,1.534,.0003)],.0031)
- line(E,'umber',[(.082*s,1.538,.001),(.069*s,1.53,.00061),(.058*s,1.527,.00027)],.0032)
- for a in range(3):
-  x=.077+.005*a
-  line(E,'liner',[(x*s,1.563-a*.001,.0016),((x+.007)*s,1.571-.001*a,.00013)],.0051)
- line(N,'shadow',[(s*.024,1.562,.0001),(s*.046,1.573,.00074),(s*.081,1.575,.0003)],.001)
- line(N,'ocean',[(s*.026,1.583,.0007),(s*.046,1.59,.00215),(s*.067,1.593,.0022),(s*.087,1.587,.00013)],.002)
- for i in range(4):
-  line(N,'blush',[(s*(.064+i*.006),1.513,.00028),(s*(.067+i*.006),1.519,.00085),(s*(.07+i*.006),1.522,.00019)],.0012)
-line(N,'lip',[(-.0185,1.483,.00045),(-.006,1.4798,.00099),(.008,1.48,.00087),(.0225,1.486,.00026)],.0018)
-ellipse(N,'blush',.003,1.4744,.0056,.00085,.00135)
-line(N,'shadow',[(-.003,1.508,.0002),(.0013,1.504,.0009),(.004,1.505,.00021)],.0015)
-ellipse(N,'sclera',-.0015,1.512,.0014,.001,.002)
+crownStart=len(V)
 # Wind-swept locks. Each uses a curved ridge and a thin inked edge.
 def tuft(j,m,ctl,width,accent=False,edge=True):
  pts=spline(ctl,4);rows=[];out=[];sides=[];w=Vector(width)
@@ -190,6 +158,7 @@ def tuft(j,m,ctl,width,accent=False,edge=True):
   strand(out[k][2],'tuft',[(*out[i][0],out[i][1]*a) for i,a in zip(range(k-2,k+3),[.001,.104,.157,.042,.001])],5,width,.15)
   if len(pts)>8:
    strand(out[k][2],'glint',[(*(out[i][0]+Vector((0,.00068,.00067))),out[i][1]*a) for i,a in zip(range(k-1,k+2),[.002,.047,.002])],4,width,.13)
+gem(N,'ocean',(0,1.628,-.02),(.144,.115,.141),40,22)
 gem(N,'hair',(0,1.596,-.052),(.139,.139,.116),32,16)
 gem(N,'hair',(0,1.538,-.074),(.123,.124,.095),24,15)
 # Back and side hair are separately skinned to follow the head.
@@ -202,32 +171,69 @@ for i in range(28):
  boneN='Nape' if cs<-.46 else 'Lock'+('L' if sn>0 else 'R')
  def wt(f):return mix(N,boneN,min(1,max(0,(f-.37)*2.1)))
  tuft(wt,['ocean','wave','ocean','hair','ocean'][i%5],[
-  lock(.012,1.729,.28,.009),lock(.092,1.702,arc,.037),lock(.143,1.639,0,.038),
+  lock(.012,1.743,.28,.009),lock(.092,1.719+sin(i*.63)*.004,arc,.037),lock(.148,1.648,0,.038),
   lock(.153,1.56,-.03,.038),lock(.145,1.486,.02,.032,-.012),lock(.156,h+.03,curl,.017,-.029),lock(.168,h,curl+.075,.0003,-.045)],(cs,0,-sn),i%3!=0,True)
 # Curved, asymmetric parting, with individual tapered strands above the eyelashes.
 for idx,(a,b,c,d,y,r) in enumerate([
- (.028,-.015,-.089,-.124,1.482,.035),(.038,-.023,-.074,-.103,1.548,.034),
- (.031,-.005,-.05,-.078,1.591,.034),(.039,.002,-.015,-.049,1.570,.029),
- (.04,.011,.009,-.013,1.538,.022),(.043,.032,.039,.017,1.571,.018),
- (.045,.059,.072,.081,1.583,.028),(.044,.081,.096,.107,1.548,.03),(.052,.108,.13,.12,1.464,.027)]):
+ (.028,-.015,-.089,-.116,1.475,.035),(.038,-.023,-.074,-.094,1.548,.029),
+ (.031,-.005,-.05,-.085,1.576,.028),(.039,.002,-.015,-.042,1.567,.025),
+ (.04,.011,.009,-.009,1.532,.019),(.043,.032,.039,.013,1.562,.018),
+ (.045,.059,.072,.072,1.588,.024),(.044,.081,.096,.106,1.551,.024),(.052,.108,.13,.12,1.464,.027)]):
  def front(x,h,pad=.011):return zface(x,h)+pad
- tuft(N,['hair','ocean','wave','ocean','ocean','wave','ocean','wave','ocean'][idx],[(a,1.727,.008,.008),(b,1.69,.102-abs(b)*.27,r*.84),((c+b)/2,1.657,front((c+b)/2,1.657,.03),r),(c,1.625,front(c,1.625,.018),r*.82),((d+c)*.5,(y+1.618)/2,front((d+c)/2,(y+1.618)/2,.018),r*.57),(d,y,front(d,y,.011),.0003)],(1,0,0),idx%3!=2)
+ tuft(N,['hair','ocean','wave','ocean','ocean','wave','ocean','wave','ocean'][idx],[(a,1.741,.008,.008),(b,1.71,.093-abs(b)*.27,r*.84),((c+b)/2,1.657,front((c+b)/2,1.657,.03),r),(c,1.625,front(c,1.625,.018),r*.82),((d+c)*.5,(y+1.618)/2,front((d+c)/2,(y+1.618)/2,.018),r*.57),(d,y,front(d,y,.011),.0003)],(1,0,0),idx%3!=2)
 for s in (-1,1):
  for i in range(3):
   def wt(f):return mix(N,'Lock'+('L' if s>0 else 'R'),(f-.22)*1.6)
   tuft(wt,['ocean','wave','hair'][i],[(.068*s,1.706,.048,.01),(.124*s,1.631,.063,.022),((.13+i*.006)*s,1.554,.055+i*.008,.021),((.119+i*.008)*s,1.491,.066+i*.01,.014),((.116+i*.013)*s,1.448-i*.031,.108-i*.018,.00025)],(.78,0,-s*.66),i==0)
  for i in range(3):
   strand('Nape','ocean',[(s*.087,1.677,-.04,.0004),(s*.15,1.568+.02*i,-.084,.001), (s*(.164+i*.007)-.018,1.48,-.099,.0012),(s*.137-.037,1.395-i*.009,-.096,.0001)],5,k=5)
-tuft(N,'ocean',[(.016,1.716,0,.004),(.06,1.766,-.012,.006),(.041,1.789,-.017,.005),(-.023,1.797,-.025,.002),(-.051,1.809,-.025,.0002)],(0,0,1))
+# Outer layers brush back in the wind, with fine cool rim highlights.
+for i in range(14):
+ a=1.14+.314*i;sn,cs=sin(a),cos(a)
+ h=1.404+.048*sin(i*1.983);d=.015+.033*(i%4)/3
+ def tip(f):return mix(N,'Nape',max(0,(f-.43)*2.25))
+ tuft(tip,'wave' if i%2 else 'ocean',[(.09*sn,1.701,.09*cs-.021,.005),(.148*sn,1.647,.15*cs-.029,.013),(.155*sn,1.57,.161*cs-.023,.018),(.147*sn-.024,1.495,.16*cs-.028,.015),(.162*sn-d,h+.025,.185*cs-.039,.008),(.175*sn-d-.042,h,.206*cs-.052,.0001)],(cs,0,-sn),True)
+ if i%2==0:
+  strand(tip,'tuft',[(.112*sn,1.68,.111*cs-.025,.0002),(.164*sn,1.593,.166*cs-.025,.0009),(.157*sn-.023,1.50,.177*cs-.04,.00078),(.173*sn-.065,h+.031,.198*cs-.05,.00015)],4,k=5)
+# Sweep of the fringe, secondary flyaways over the bangs.
+for k,(a,b,c,d,h) in enumerate([(.019,-.029,-.068,-.107,1.526),(.028,.007,-.021,-.058,1.561),(.038,.017,.009,-.022,1.558),(.042,.039,.053,.036,1.573),(.032,.072,.08,.1,1.556),(.046,.089,.121,.125,1.51)]):
+ def fp(x,y,d,w):return (x,y,zface(x,y)+d,w)
+ tuft(N,'wave' if k%2==0 else 'ocean',[(a,1.744,.002,.001),(b,1.706,.103-abs(b)*.34,.008),fp(c*.72+b*.28,1.655,.048,.009),fp(c,1.617,.035,.007),fp(.4*c+.6*d,(h+1.608)/2,.03,.0037),fp(d,h,.025,.0001)],(1,0,0),True,False)
+ strand(N,'hair',[(b,1.70,.099,.00016),fp(c,1.637,.046,.00087),fp(.5*(c+d),1.61,.036,.0009),fp(d-.005,h-.002,.018,.00013)],4,k=6)
+# Smooth the crown silhouette while retaining tapered tips.
+for i in range(crownStart,len(V)):
+ x,y,h=V[i]
+ if h>1.654:
+  top=1.605+.148*sqrt(max(.075,1-(x/.176)**2-((y-.009)/.201)**2))
+  V[i]=(x,y,min(h,top+.12*max(0,h-top)))
+for d in [-1,1]:
+ for k in range(3):
+  strand(N,'wave' if k else 'ocean',[(d*.058,1.72,.042,.0002),(d*(.124+.012*k),1.659,.053,.00168),(d*(.161+.009*k),1.557,.038,.00129),(d*(.148+.005*k),1.47,.066,.00015)],5,k=6)
+for i in range(2):
+ strand(N,'wave' if i else 'ocean',[(.021,1.72,.01,.0025),(.012,1.76,-.04,.0029),(-.041,1.773-i*.009,-.063,.0018),(-.116+i*.028,1.74,-.088,.0001)],5,k=5)
+# A narrow crossed plait, tied with a gold clasp and a turquoise drop.
+for i in range(15):
+ k=i/14;a=1.12+1.63*k
+ x=.166*sin(a);y=1.625-.106*k-.016*sin(k*pi);z=.17*cos(a)-.022
+ for u in [-1,1]:
+  p=Vector((x,y,z))+Vector((.005*sin(a),.007*u,.005*cos(a)))
+  vec1=Vector((.014*cos(a),.011*u,-.014*sin(a)))
+  strand(N,'braid' if u>0 else 'wave',[(*(p-vec1),.002),(*p,.0115),(*(p+vec1),.0015)],7,(sin(a),0,cos(a)),.78,3)
+  if i%2 and u==1:strand(N,'tuft',[(*(p-vec1+Vector((.009*sin(a),0,.009*cos(a)))),.0002),(*(p+Vector((.011*sin(a),0,.011*cos(a)))),.0013),(*(p+vec1),.00013)],4,k=3)
+circ(N,'gold',(.065,1.512,-.199),.016,.0025,19)
+gem(N,'gold',(.065,1.512,-.197),(.012,.013,.006))
+gem(N,'jewel',(.065,1.512,-.204),(.007,.008,.004))
+cord(N,'light',[(.065,1.501,-.199),(.06,1.474,-.203),(.053,1.458,-.208)],.0014)
+gem(N,'jewel',(.053,1.459,-.208),(.006,.012,.005),6,4)
 # Polished crescent ornament on the temple.
-strand(N,'gold',[(.115+.018*cos(a),1.607+.021*sin(a),.11-.022*cos(a),.0004+.0038*sin(t*pi/15)) for t in range(16) for a in [1.24+t*4.68/15]],7)
-gem(N,'light',(.11,1.614,.121),(.004,.005,.004))
+strand(N,'gold',[(.118+.018*cos(a),1.607+.024*sin(a),.117-.022*cos(a),.0004+.0038*sin(t*pi/15)) for t in range(16) for a in [1.24+t*4.68/15]],7)
+gem(N,'light',(.113,1.614,.128),(.004,.005,.004))
 # Scale the head about the jaw, including the four local pivots.
 headScale=.888
-V[:]=[(x*headScale,(y-(.00145 if E in w else 0))*headScale,1.432+(z-1.432)*headScale) for (x,y,z),w in zip(V,weights)]
+V[:]=[(x*headScale,y*headScale,1.432+(z-1.432)*headScale) for (x,y,z),w in zip(V,weights)]
 # A tailored fitted coat with adaptive side panels.
 def waist(y):return mix(H,T,(y-.965)/.136)
-shell(T,'skin',[(1.311,.078,.061),(1.361,.058,.054),(1.408,.048,.049),(1.468,.054,.053),(1.489,.06,.063)],24,2)
+shell(T,'neck',[(1.311,.078,.061),(1.361,.058,.054),(1.408,.048,.049),(1.468,.054,.053),(1.489,.06,.063)],24,2)
 coat=spline([(.93,.169,.114,.001),(.954,.157,.11,0),(.99,.144,.101,-.001),(1.046,.122,.085,-.001),(1.082,.12,.086,0),(1.142,.134,.099,.005),(1.202,.153,.125,.016),(1.246,.16,.122,.012),(1.289,.166,.098,.003),(1.315,.165,.087,0),(1.345,.133,.079,0),(1.368,.079,.069,0)],2)
 def coatP(y,a,lift=0):
  w,d,z=interp(coat,y)
@@ -359,7 +365,38 @@ for f in [i/20 for i in range(20)]+[.962,.971,.977,.989,1]:
  prev=cur
 for s in [-1,1]:
  cord(lambda f:mix(T,C,4*f),'gold',[cloakP(i/20,s) for i in range(21)],.00246)
-compass(C,-.018,1.161,-.223,.078,-1)
+# The embroidered compass follows the folds of the cloak.
+def brocade(x,y,lift=.003):
+ f=max(0,min(1,(1.348-y)/.333))
+ for _ in range(3):
+  t=(x+.049*f)/(.191+.055*sin(pi*f*.88))
+  f=max(0,min(1,f+(cloakP(f,t)[1]-y)/.333))
+ return (x,y,cloakP(f,t)[2]-lift)
+def stitch(path,m='gold',w=.0015):
+ cord(C,m,[brocade(x,y,.004) for x,y in path],w,4)
+for r in [.066,.071]:
+ stitch([(-.018+r*sin(a),1.161+r*cos(a)) for a in [i*TAU/44 for i in range(45)]],'gold' if r<.07 else 'seam',.0013)
+for h in range(8):
+ a=h*pi/4
+ for u in [-1,1]:
+  pts=[(0,0),(.09 if h%2==0 else .051,0),(.018,.013*u)]
+  polygon(C,'light' if u==1 else 'gold',[brocade(-.018+r*sin(a)+w*cos(a),1.161+r*cos(a)-w*sin(a),.008) for r,w in pts])
+gem(C,'gold',brocade(-.018,1.161,.009),(.014,.014,.005))
+gem(C,'jewel',brocade(-.018,1.161,.015),(.009,.009,.004))
+for u in [-1,1]:
+ stitch([(-.018+u*(.012+.10*sin(t*1.5)),1.061+.139*t**1.6) for t in [i/26 for i in range(27)]])
+ for i in range(8):
+  a=.109*i+.073;x=-.018+u*(.012+.10*sin(a*1.5));y=1.061+.139*a**1.6
+  d=1.54-a*1.21
+  for h in [-1,1]:
+   q=d+h*.61
+   strand(C,'light' if h==1 else 'gold',[(*brocade(x+u*k*sin(q),y+k*cos(q),.006),r) for k,r in [(0,.0003),(.009,.0036),(.021,.00015)]],5,(1,0,0),.52,2)
+ for f in [.88,.908]:
+  cord(C,'seam' if f<.9 else 'gold',[(x,y,z-.003) for x,y,z in [cloakP(f,u*i/33) for i in range(34)]],.0013)
+ for k in range(5):
+  x,y,z=cloakP(.864,(.48+k*.1)*u)
+  gem(C,'gold',(x,y,z-.003),(.0029,.0039,.002))
+
 for x in [-.079,.044]:
  gem(C,'gold',(x,1.198,-.222),(.004,.004,.003))
 # Multiple overlapping folds in the rust-orange neck wrap.
@@ -395,6 +432,9 @@ for q in [0,1]:
 # Finalize the skinned mesh, blend weights and the shared palette.
 mesh=bpy.data.meshes.new('Traveler')
 mesh.from_pydata(V,[],F);mesh.validate();mesh.update()
+unwrap=mesh.uv_layers.new(name='Portrait')
+for loop in mesh.loops:
+ unwrap.data[loop.index].uv=UV.get(loop.vertex_index,(0.,0.))
 body=bpy.data.objects.new('Traveler',mesh);bpy.context.collection.objects.link(body)
 for name,c in palette.items():
  m=bpy.data.materials.new(name);m.use_nodes=True
@@ -402,6 +442,9 @@ for name,c in palette.items():
  m.diffuse_color=tuple((int(c[i:i+2],16)/255)**2.2 for i in [0,2,4])+(1,)
  p.inputs['Base Color'].default_value=m.diffuse_color;p.inputs['Roughness'].default_value=.77
  p.inputs['Specular IOR Level'].default_value=.078
+ if name=='portray':
+  tex=m.node_tree.nodes.new('ShaderNodeTexImage');tex.image=image
+  m.node_tree.links.new(tex.outputs['Color'],p.inputs['Base Color'])
  mesh.materials.append(m)
 assert len(mesh.polygons)==len(M),(len(mesh.polygons),len(M))
 for poly,m,not_smooth in zip(mesh.polygons,M,flat):
@@ -437,6 +480,9 @@ for m in body.data.materials:
     out=node('ShaderNodeOutputMaterial',560,140)
     light=node('ShaderNodeEmission',320,140);light.inputs[1].default_value=1
     graph(light.outputs[0],out.inputs[0])
+    if m.name=='portray':
+        tex=node('ShaderNodeTexImage',-420,160);tex.image=image
+        tex.location=(-370,-190)
     if m.name in ['liner','lip','blush','sclera','spark','sunlit','honey','umber','glint','light','jewel','shadow']:
         light.inputs['Color'].default_value=(*color,1)
         continue
@@ -449,11 +495,16 @@ for m in body.data.materials:
     ramp=node('ShaderNodeValToRGB',-105,140);col=ramp.color_ramp;col.interpolation='LINEAR'
     col.elements.remove(col.elements[1])
     factors=[(.0,(.37,.38,.53)),(.47,(.5,.51,.69)),(.485,(.79,.81,.92)),(.69,(.86,.88,.96)),(.704,(1.03,1.015,.986)),(1,(1.13,1.09,1.08))]
+    if m.name=='portray':factors=[(0,(.84,.63,.64)),(.275,(.95,.74,.745)),(.31,(1,.97,.994)),(.93,(1,1,1))]
     if m.name=='skin':factors=[(0,(.67,.46,.48)),(.29,(.91,.685,.701)),(.33,(1,.939,.98)),(.9,(1.04,1,1))]
     for i,(pos,fac) in enumerate(factors):
         item=col.elements.new(pos) if i else col.elements[0]
         item.color=(*(v*f for v,f in zip(color,fac)),1)
-    graph(cv.outputs[0],ramp.inputs[0]);graph(ramp.outputs['Color'],light.inputs[0])
+    graph(cv.outputs[0],ramp.inputs[0])
+    if m.name=='portray':
+        tint=node('ShaderNodeMixRGB',113,60);tint.blend_type='MULTIPLY';tint.inputs[0].default_value=1
+        graph(tex.outputs[0],tint.inputs[1]);graph(ramp.outputs[0],tint.inputs[2]);graph(tint.outputs[0],light.inputs[0])
+    else:graph(ramp.outputs['Color'],light.inputs[0])
     m.cycles.emission_sampling='NONE'
 
 scene=bpy.context.scene

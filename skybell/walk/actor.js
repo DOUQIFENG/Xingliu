@@ -13,7 +13,8 @@ const unlit=new Set(['liner','lip','blush','sclera','spark','sunlit','honey','um
 function travelerMaterial(src){
  if(unlit.has(src.name))return basic(src.color,{side:T.DoubleSide})
  const m=mat(src.color,{side:T.DoubleSide})
- const skin=src.name==='skin'
+ const skin=src.name==='skin'||src.name==='portray'
+ if(src.map)m.map=src.map
  m.customProgramCacheKey=()=>skin?'face-v2':'fabric-v2'
  m.onBeforeCompile=shader=>{
   const shade=skin?`
@@ -194,7 +195,7 @@ export function actor(root,model){
   bones.Head.rotation.set(-.088*stride+.013*breathe-.074*hit+.025*rest,.12*kick+.073*Math.sin(t*.87)-.092*rest,.031*Math.cos(t*1.6)+.046*rest)
   const blink=Math.min(Math.abs(t%7.45-1.04),Math.abs(t%7.45-4.26),Math.abs(t%7.45-4.57))
   bones.Lids.scale.y=.047+.953*Math.min(1,Math.max(0,(blink-.016)/.072))
-  bones.Lids.position.z=lidZ-.011*Math.max(0,1-(bones.Lids.scale.y-.047)*3.7)
+  bones.Lids.position.z=lidZ-.0005*Math.max(0,1-(bones.Lids.scale.y-.047)*3.7)
   bones.Nape.rotation.set(.186*stride+.078*Math.sin(4.7*t)+.046,.088*sway,0)
   bones.Cloth.rotation.set(.28*stride+.038*Math.sin(t*3.4)+.026,-.047*kick,.038*breathe)
   for(let i=0;i<4;i++)bones['Ribbon'+i].rotation.set((i===0?.084:.011)+.088*Math.sin(t*5.9-i*1.39)+(i===0?.105:0)*stride,i===0?.805+.15*Math.cos(t*2.33)-.52*stride:.137*Math.cos(t*4.25-i*1.29),.111*Math.sin(t*4+i))
