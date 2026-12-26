@@ -11,7 +11,8 @@ export function portable(canvas){
  let image,px,depth,w,h,f,ratio=1
  const near=.055
  function resize(width,height){
-  const s=Math.min(ratio,Math.sqrt(420000/(width*height)))
+  const budget=api.detail==='low'?760000:api.detail==='high'?3200000:1850000
+  const s=Math.min(ratio,Math.sqrt(budget/(width*height)))
   w=canvas.width=Math.max(1,Math.round(width*s))
   h=canvas.height=Math.max(1,Math.round(height*s))
   canvas.style.width=width+'px';canvas.style.height=height+'px'
@@ -24,7 +25,16 @@ export function portable(canvas){
   const c=cv.getContext('2d',{willReadFrequently:true})
   c.drawImage(img,0,0)
   const data=c.getImageData(0,0,cv.width,cv.height).data
-  const result={w:cv.width,h:cv.height,bytes:data,words:new Uint32Array(data.buffer)}
+  const result={w:cv.width,h:cv.height,bytes:data,words:new Uint32Array(data.buffer),flip:map.flipY}
+  // Pre-filter small textures for distant masonry and oblique facades.
+  if(!map.isDataTexture&&img.width<2000){
+   let level=result
+   while(cv.width>96&&cv.height>96){
+    cv.width=Math.max(1,cv.width>>1);cv.height=Math.max(1,cv.height>>1)
+    c.imageSmoothingQuality='high';c.drawImage(img,0,0,cv.width,cv.height)
+    level=level.small={w:cv.width,h:cv.height,bytes:c.getImageData(0,0,cv.width,cv.height).data,flip:map.flipY}
+   }
+  }
   textures.set(map,result);return result
  }
  // Rows use camera coordinates, UV, signed light and projected screen coordinates.
@@ -46,7 +56,13 @@ export function portable(canvas){
   const ix=ey/area,iy=-ex/area,jx=-dy/area,jy=dx/area
   const ua=q[a+3]*za,va=q[a+4]*za,ub=q[b+3]*zb-ua,vb=q[b+4]*zb-va,uc=q[c+3]*zc-ua,vc=q[c+4]*zc-va
   const m=area>0?-1:1,la=q[a+5]*m,lb=q[b+5]*m-la,lc=q[c+5]*m-la
-  const fog=mode?0:Math.min(.68,1.3e-3/((za+zb+zc)**2))
+  let tile=tex
+  if(tex&&tex.small){
+   const du=q[b+3]-q[a+3],dv=q[b+4]-q[a+4],ev=q[c+4]-q[a+4],eu=q[c+3]-q[a+3]
+   let density=Math.abs((du*ev-dv*eu)*tex.w*tex.h/area)
+   while(density>4.8&&tile.small){tile=tile.small;density*=.25}
+  }
+  const fog=mode?0:Math.min(.68,1.55e-3/((za+zb+zc)**2))
   for(let y=top;y<=bot;y++){
    let i=(l+.5-ax)*ix+(y+.5-ay)*iy,j=(l+.5-ax)*jx+(y+.5-ay)*jy
    for(let x=l,k=y*w+l;x<=r;x++,k++,i+=ix,j+=jx){
@@ -54,11 +70,12 @@ export function portable(canvas){
     const z=za+i*db+j*dc
     if(z<=depth[k])continue
     let rr=red,gg=green,bb=blue,al=opacity
-    if(tex){
+    if(tile){
      const u=(ua+i*ub+j*uc)/z,v=(va+i*vb+j*vc)/z
-     const sx=Math.min(tex.w-1,Math.abs(u-2*Math.floor(u*.5+.5))*tex.w|0)
-     const sy=Math.min(tex.h-1,(1-Math.abs(v-2*Math.floor(v*.5+.5)))*tex.h|0)
-     const off=(sy*tex.w+sx)*4,d=tex.bytes
+     const sx=Math.min(tile.w-1,Math.abs(u-2*Math.floor(u*.5+.5))*tile.w|0)
+     const vt=Math.abs(v-2*Math.floor(v*.5+.5))
+     const sy=Math.min(tile.h-1,(tile.flip?1-vt:vt)*tile.h|0)
+     const off=(sy*tile.w+sx)*4,d=tile.bytes
      if(d[off+3]<cut)continue
      rr*=d[off]/255;gg*=d[off+1]/255;bb*=d[off+2]/255
      if(cut<1)al*=d[off+3]/255
@@ -72,7 +89,7 @@ export function portable(canvas){
       else if(v<.40){rr*=.92;gg*=.93;bb*=.98}
       else {rr*=1.04;gg*=1.025}
      }else{
-      const b=.735+.32*Math.max(0,v)+.093*Math.min(0,v)
+      const b=.774+.325*Math.max(0,v)+.116*Math.min(0,v)
       rr*=b;gg*=b;bb*=b+.09-.096*Math.max(0,v)
      }
     }
@@ -133,7 +150,7 @@ export function portable(canvas){
   const P=A.position.array,N=A.normal.array,U=A.uv?.array,I=A.skinIndex?.array,W=A.skinWeight?.array
   const color=m.color.getHex()
   red=color>>16;green=(color>>8)&255;blue=color&255
-  mode=o.isSkinnedMesh?(m.name==='skin'?2:1):0;lit=!m.isMeshBasicMaterial
+  mode=o.isSkinnedMesh?(m.name==='skin'||m.name==='portray'?2:1):0;lit=!m.isMeshBasicMaterial
   tex=m.map?texture(m.map):null;double=m.side===T.DoubleSide;opacity=m.opacity;cut=m.alphaTest*255
   for(let i=0,k=0,p=0;i<A.position.count;i++,k+=stride,p+=3){
    const x=P[p],y=P[p+1],z=P[p+2]
@@ -160,12 +177,13 @@ export function portable(canvas){
   }
  }
  // Sample the same panoramic sky and lake for pixels past the edge of the square.
- function backdrop(camera,sky,clock){
+ function backdrop(camera,sky,clock,waterOnly){
   const e=camera.matrixWorld.elements
   const yaw=Math.atan2(-e[8],e[10])
   for(let y=0;y<h;y++){
    const v=(.5*h-y-.5)/f,dy=v*e[5]-e[9],forward=e[5]+v*e[9]
    const wet=dy<-.009,ripple=wet?Math.sin(y*.89+clock*1.2)*.33+Math.sin(y*1.7-clock*2.1)*.25+.47:0
+   if(waterOnly&&!wet)continue
    for(let x=0,k=y*w;x<w;x++,k++){
     if(depth[k])continue
     const dx=(x+.5-.5*w)/f
@@ -208,18 +226,21 @@ export function portable(canvas){
     return
    }
    if(!o.isSkinnedMesh&&o.frustumCulled&&!frustum.intersectsObject(o))return
-   if(o.material.transparent)overlay.push(o)
+   if(o.material.name==='sunPatch')staticList.push(o)
+   else if(o.material.transparent)overlay.push(o)
    else if(!o.isSkinnedMesh&&o.geometry.type==='BufferGeometry'&&o.parent?.parent===scene)staticList.push(o)
    else actors.push(o)
   })
+  // The static panorama is also cached. Only animated water needs a new sample.
   if(staticDepth.w!==w||staticDepth.h!==h||!last.equals(mvp)){
    depth.fill(0);px.fill(0xffdfa763)
    for(const o of staticList)draw(o,view)
+   if(sky)backdrop(camera,sky,clock,false)
    if(staticDepth.w!==w||staticDepth.h!==h){staticDepth.z=new Float32Array(w*h);staticDepth.p=new Uint32Array(w*h)}
    staticDepth.w=w;staticDepth.h=h;staticDepth.z.set(depth);staticDepth.p.set(px);last.copy(mvp)
   }else{depth.set(staticDepth.z);px.set(staticDepth.p)}
   for(const o of actors)draw(o,view)
-  if(sky)backdrop(camera,sky,clock)
+  if(sky)backdrop(camera,sky,clock,true)
   for(const o of overlay)draw(o,view)
   ctx.putImageData(image,0,0)
   for(const o of lines){
@@ -231,5 +252,6 @@ export function portable(canvas){
    ctx.lineTo((1+ray2.x)*w/2,(1-ray2.y)*h/2);ctx.stroke()
   }
  }
- return {domElement:canvas,shadowMap:{},render,setSize:resize,setPixelRatio(n){ratio=n}}
+ const api={domElement:canvas,shadowMap:{},render,setSize:resize,setPixelRatio(n){ratio=n}}
+ return api
 }

@@ -7,18 +7,18 @@ const glCanvas=document.createElement('canvas')
 const gl=glCanvas.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'high-performance'})
 if(!gl){$('#intro').textContent='需要支持 WebGL 2 的浏览器，请用系统浏览器打开。';$('#enter').textContent='需启用硬件加速';throw Error('WebGL2 unavailable')}
 const renderer=new T.WebGLRenderer({canvas:glCanvas,context:gl,antialias:true,alpha:false,powerPreference:'high-performance'})
-renderer.setSize(innerWidth,innerHeight);document.body.prepend(renderer.domElement)
+document.body.prepend(renderer.domElement)
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
-scene.background=new T.Color(0x65a7e1);scene.fog=new T.FogExp2(0xcae5f5,.012)
-const sun=new T.DirectionalLight(0xfff1db,2.5)
-sun.position.set(22,24,9);sun.castShadow=true
-Object.assign(sun.shadow.camera,{left:-28,right:28,top:28,bottom:-28,near:.8,far:85});sun.shadow.mapSize.setScalar(matchMedia('(pointer:coarse)').matches?1024:1536);sun.shadow.bias=-.00027;sun.shadow.normalBias=.029
-scene.add(sun,sun.target,new T.HemisphereLight(0xe6f4ff,0xffe1d9,1.68))
+scene.background=new T.Color(0x65a7e1);scene.fog=new T.FogExp2(0xd7edfb,.014)
+const sun=new T.DirectionalLight(0xffebcd,2.28)
+sun.position.set(19,29,13);sun.castShadow=true
+Object.assign(sun.shadow.camera,{left:-28,right:28,top:28,bottom:-28,near:.8,far:85});sun.shadow.mapSize.setScalar(matchMedia('(pointer:coarse)').matches?1536:2048);sun.shadow.bias=-.00027;sun.shadow.normalBias=.029
+scene.add(sun,sun.target,new T.HemisphereLight(0xeff7ff,0xffddc2,1.91))
 async function ready(){
  const tex=new T.TextureLoader()
- const [model,lake,atlas]=await Promise.all([new GLTFLoader().loadAsync(ART.hero),tex.loadAsync(ART.lake),tex.loadAsync(ART.atlas)])
+ const [model,lake,atlas,facade,botany]=await Promise.all([new GLTFLoader().loadAsync(ART.hero),tex.loadAsync(ART.lake),tex.loadAsync(ART.atlas),tex.loadAsync(ART.facade),tex.loadAsync(ART.botany)])
  lake.colorSpace=T.SRGBColorSpace
- const map=world(scene,atlas.image,lake)
+ const map=world(scene,atlas.image,lake,facade.image,botany.image)
  const hero=group(scene,-1.55,0,7.5),p=hero.position,av=actor(hero,model),pet=fox(scene)
  hero.rotation.y=Math.PI
  const mobile=matchMedia('(pointer:coarse)').matches
@@ -27,12 +27,12 @@ async function ready(){
  const fresh=()=>({badges:[],herbs:[],job:0,won:false,kills:0,fish:0,meals:0,hp:100,muted:false,invert:false})
  let state={...fresh(),...read()},storage=true
  function save(){try{localStorage.setItem(dataKey,JSON.stringify(state))}catch{storage=false}}
- let t=0,yaw=0,pitch=.069,range=3.16,focus=.52,job=state.job,playing=false,started=false
+ let t=0,yaw=0,pitch=-.033,range=3.54,focus=.92,job=state.job,playing=false,started=false
  let keys={},stick={x:0,y:0},viewId=null,stickId=null,dx=0,dy=0,paused=false,hold=false,task=null
  const pointer=vec(),velocity=vec(),dash=vec(),direction=vec()
  const clamp=T.MathUtils.clamp, PI=Math.PI
  let attack=1,roll=1,combo=0,chain=0,immune=0,cd=0,hit=0,msgClock=0,dashTimer=0,swingTime=.4,windup=null
- let quality='auto',audio=null,last=0,good=0,bad=0,scale=1
+ let quality=['high','low'].includes(state.quality)?state.quality:'auto',audio=null,last=0,good=0,bad=0,scale=1
  let panelType='',target=null,guide=null,near=null
  const names=['广场守卫','调配药剂','湖畔演奏','锻造','烹饪','裁衣','钓鱼']
  const line=new T.Line(new T.BufferGeometry().setFromPoints([vec(),vec()]),new T.LineBasicMaterial({color:0xfffbda}))
@@ -80,13 +80,20 @@ async function ready(){
  const crystal=new T.OctahedronGeometry(1),ice=mat(0xc7fcfe),ink=mat(0x10243c)
  function enemy(x,z,n){
   const o=group(scene,x,0,z),body=group(o),skin=mat([0x218fcb,0x2869b4,0x674fbc][n])
-  const bodyMesh=ball(body,skin,0,.45,0,.53,.485,.47,16);bodyMesh.castShadow=true
+  const bodyMesh=ball(body,skin,0,.45,0,.53,.485,.47,24);bodyMesh.castShadow=true
+  const pearl=basic(0xffecae),petals=basic(0xf8a19b),pale=mat(0xbeeeff)
+  ball(body,pale,0,.30,.274,.356,.202,.195,18)
   for(let s of [-1,1]){
+   for(let k=0;k<3;k++)bar(body,k===1?pale:ice,[s*.393,.50-k*.034,-.036],[s*(.705-.052*k),.694-k*.113,-.131],.087,.007,7)
+   ball(body,petals,s*.288,.424,.39,.052,.024,.014)
+   ball(body,pearl,s*.125,.755,.311,.025,.029,.023)
+   bar(body,pearl,[0,.71,.355],[s*.235,.78,.225],.015)
    ball(body,ink,s*.175,.496,.421,.053,.111,.042)
    ball(body,ice,s*.177-.014,.536,.462,.021)
    bar(body,ice,[s*.345,.686,0],[s*.54,1.076,-.08],.137,.01,5)
    ball(body,skin,s*.33,.135,.19,.184,.121,.155)
   }
+  mesh(body,crystal,pearl,0,.704,.369).scale.set(.055,.083,.042)
   mesh(body,crystal,ice,0,.88,.067).scale.set(.111,.232,.11)
   shade(o,1.42,1.15)
   const hp=group(o,0,1.36,0)
@@ -172,8 +179,8 @@ async function ready(){
   <p>${storage?'职业、材料、钟印和奖励保存在此浏览器。重新进入时从广场出发。':'当前浏览器没有提供持久存储，仅保留本次进度。'}</p><div class="row"><button id="home">回广场</button><button id="menu">标题画面</button><button class="primary" id="continue">继续</button></div>`)
   $('#mute').onclick=()=>{state.muted=!state.muted;save();pause()}
   $('#flip').onclick=()=>{state.invert=!state.invert;save();pause()}
-  $('#quality').onclick=()=>{quality={auto:'low',low:'high',high:'auto'}[quality];qualityMode();pause()}
-  $('#home').onclick=()=>{if(task)endTask();p.set(-1.55,0,7.5);yaw=0;pitch=.069;hero.rotation.y=PI;range=3.16;resume()}
+  $('#quality').onclick=()=>{quality={auto:'high',high:'low',low:'auto'}[quality];state.quality=quality;save();qualityMode();pause()}
+  $('#home').onclick=()=>{if(task)endTask();p.set(-1.55,0,7.5);yaw=0;pitch=.042;hero.rotation.y=PI;range=3.03;resume()}
   $('#continue').onclick=resume
   $('#menu').onclick=()=>{save();if(task)endTask();resume();playing=false;$('#cover').hidden=false;$('#hud').hidden=true;$('#enter').textContent='继续旅程'}
  }
@@ -397,7 +404,7 @@ async function ready(){
   const aim=p.clone().add(vec(0,1.16,0))
   const offset=vec(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(range)
   const dist=map.cameraDistance(aim,offset),right=vec(Math.cos(yaw),0,Math.sin(yaw))
-  const side=Math.min(focus,innerWidth/innerHeight*.3)*Math.min(1,dist/2)
+  const side=Math.min(focus,innerWidth/innerHeight*.405)*Math.min(1,dist/2)
   const shift=right.multiplyScalar(side)
   if(!map.pass(aim.x+shift.x,aim.z+shift.z))shift.set(0,0,0)
   aim.add(shift);offset.setLength(Math.min(dist,map.cameraDistance(aim,offset)))
@@ -441,13 +448,18 @@ async function ready(){
   model.scene.traverse(o=>{if(o.isMesh)o.castShadow=!staticLight})
   baddies.forEach(e=>e.body.traverse(o=>{if(o.isMesh&&o.geometry.type==='SphereGeometry')o.castShadow=!staticLight}))
 
-  scale=quality==='high'?Math.min(1.75,devicePixelRatio):quality==='low'?.78:Math.min(1.32,devicePixelRatio)
+  renderer.detail=quality
+  good=bad=0
+  scale=quality==='high'?Math.min(3,Math.max(1.45,devicePixelRatio)):quality==='low'?Math.min(devicePixelRatio,1.15):Math.min(2.4,Math.max(1,devicePixelRatio))
   resize()
  }
  function resize(){
   const w=innerWidth,h=innerHeight
   camera.aspect=w/h;camera.fov=camera.aspect<1?64:58;camera.updateProjectionMatrix()
-  renderer.setPixelRatio(Math.min(scale,Math.sqrt(2800000/(w*h))))
+  const close=!$('#portrait').hidden
+  const limit=quality==='low'?1650000:quality==='high'?8294400:close?5800000:4350000
+  const density=close&&quality!=='low'?Math.max(scale,Math.min(2.6,Math.max(1.35,devicePixelRatio))):scale
+  renderer.setPixelRatio(Math.min(density,Math.sqrt(limit/(w*h))))
   renderer.setSize(w,h)
  }
  window.addEventListener('resize',resize);qualityMode()
@@ -477,7 +489,7 @@ async function ready(){
   hero.visible=true;p.set(-1.55,0,7.5)
   $('#cover').hidden=true;$('#hud').hidden=true;$('#portrait').hidden=false
   $('#motion').setAttribute('aria-pressed','false')
-  portraitSelect(0);setZoom(true)
+  portraitSelect(0);setZoom(true);resize()
   last=performance.now()
   renderPortrait(0)
  }
@@ -496,11 +508,11 @@ async function ready(){
   look.time+=dt
   look.amount+=((look.close?1:0)-look.amount)*(1-Math.exp(-dt*10))
   const z=look.amount,vertical=narrow(),angle=.267
-  const height=vertical?.705+z*.583:.891+z*.539
-  const d=4.13-2.445*z
-  const offset=vertical?0:Math.min(.76,innerWidth/innerHeight*.303)*(1-.74*z)
+  const height=vertical?.705+z*.629:.891+z*.547
+  const d=4.13-2.69*z
+  const offset=vertical?0:Math.min(.745,innerWidth/innerHeight*.30)*(1-.74*z)
   const aim=p.clone().add(vec(offset*Math.cos(angle),height,-offset*Math.sin(angle)))
-  camera.position.copy(aim).add(vec(Math.sin(angle)*d,.073-.31*z,Math.cos(angle)*d))
+  camera.position.copy(aim).add(vec(Math.sin(angle)*d,.073-.15*z,Math.cos(angle)*d))
   camera.fov=vertical?T.MathUtils.lerp(innerHeight<715?40:37.7,Math.max(35,Math.min(51,18.8/camera.aspect)),z):28-1.5*z
   camera.updateProjectionMatrix();camera.lookAt(aim);camera.updateMatrixWorld()
   hero.rotation.y=look.spin+angle
@@ -528,11 +540,13 @@ async function ready(){
   let dt=clamp(elapsed,0,.12)
   t+=dt
   if(msgClock>0&&(msgClock-=dt)<=0)$('#msg').style.opacity=0
-  if(quality==='auto'){
-   bad=elapsed>.043?bad+1:Math.max(0,bad-1)
-   good=elapsed<.019?good+1:0
-   if(bad>=20&&scale>.72){scale=Math.max(.72,scale-.19);resize();bad=0}
-   if(good>240&&scale<Math.min(devicePixelRatio,1.3)){scale+=.08;resize();good=0}
+  if(quality==='auto'&&gl){
+   const target=Math.min(2.4,Math.max(1,devicePixelRatio))
+   const floor=Math.min(target,1.32)
+   bad=elapsed>.045?bad+1:Math.max(0,bad-1)
+   good=elapsed<.026?good+1:0
+   if(bad>=40&&scale>floor){scale=Math.max(floor,scale-.2);resize();bad=0}
+   if(good>135&&scale<target){scale=Math.min(target,scale+.12);resize();good=0}
   }
   player(dt);mobs(dt);gear();cameraUpdate();markers()
   renderer.render(scene,camera)

@@ -6,6 +6,7 @@ const read=f=>fs.readFileSync(f,'utf8')
  const web=async(f,quality)=>url(await sharp(f).webp({quality}).toBuffer())
  const assets={
   lake:await web('assets/lake.png',94),atlas:await web('assets/materials.png',94),
+  facade:await web('assets/facade.png',95),botany:await web('assets/botany.png',94),
   cover:await web('../art/A-day.png',91),hero:url(fs.readFileSync('assets/Aster.glb'),'model/gltf-binary')
  }
  const pack=await esbuild.build({entryPoints:['game.js'],bundle:true,minify:true,write:false,target:'es2020',legalComments:'inline'})

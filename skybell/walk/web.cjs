@@ -17,7 +17,7 @@ function write(name,ext,bytes){
  fs.writeFileSync(path.join(out,file),bytes)
  return file
 }
-for(const id of ['cover','lake','atlas','hero']){
+for(const id of ['cover','lake','atlas','hero','botany','facade']){
  const [header,b64]=assets[id].split(',')
  if(!header.endsWith(';base64')||!b64)throw Error('Missing embedded asset: '+id)
  assets[id]=write(id,id==='hero'?'glb':'webp',Buffer.from(b64,'base64'))
@@ -26,10 +26,10 @@ for(const id of ['cover','lake','atlas','hero']){
 let source=fs.readFileSync(path.join(__dirname,'game.js'),'utf8')
 const g=source.indexOf('if(!gl){')
 const gpu=source.indexOf('new T.WebGLRenderer',g)
-const rest=source.indexOf('renderer.setSize',gpu)
+const rest=source.indexOf('document.body.prepend',gpu)
 if(g<0||gpu<g||rest<gpu)throw Error('Renderer bootstrap does not match game.js')
 source=source.slice(0,g)+`import {portable} from './portable.js'
-if(!gl)document.querySelector('#ver').textContent='晴昼　·　兼容模式 0.2'
+if(!gl)document.querySelector('#ver').textContent='晴昼　·　兼容模式 0.3'
 const renderer=gl?${source.slice(gpu,rest).trim()}:portable(glCanvas)
 `+source.slice(rest)
 const built=require('esbuild').buildSync({stdin:{contents:source,resolveDir:__dirname},bundle:true,write:false,minify:true,target:'es2020',legalComments:'inline'})

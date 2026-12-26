@@ -1,6 +1,6 @@
 // Snapshot the same builders used in the browser. Keep houses separate before batching.
 const fs=require('node:fs'),path=require('node:path'),esbuild=require('esbuild')
-const {chromium}=require('playwright')
+const {createCanvas,loadImage}=require('@napi-rs/canvas')
 process.chdir(path.resolve(__dirname,'..'))
 const read=f=>fs.readFileSync(f,'utf8')
 const dir=path.resolve('studio/.stage')
@@ -15,6 +15,9 @@ function tagWorld(){
  tagBefore('add(stone,8,-.72','Roads/Island')
  tagBefore('add(lightwood,-6','Roads/Pier')
  tagBefore('for(let x of [-16','Roads/Quay walls')
+ tagBefore('for(let i=-4;i<=4;i++){\n  const x=-14','Distant homes/Viaduct')
+ tagBefore('const gilt=mat','Roads/Quay lanterns')
+ tagBefore('const lightMap=canvasTex','Roads/Dappled light')
  tagBefore('let dial=canvasTex','Tower/Bell tower')
  tagBefore('const mark=mesh','Roads/Compass')
  tagBefore('for(let j=0;j<65;j++)','Garden/Petals')
@@ -24,13 +27,13 @@ function tagWorld(){
  s=replace(s,'function tree(x,z,height){','function tree(x,z,height){tag="Garden/Tree "+(++number);')
  s=replace(s,'function bed(x,z,w,d){','function bed(x,z,w,d){tag="Garden/Flowers "+(++number);')
  s=replace(s,'block(x,z,2.25','tag="Workshop/"+({8:"Forge",9:"Kitchen",10:"Tailor"})[job];block(x,z,2.25')
- s=replace(s,'batch(staticSet,true);batch(plants,false)','window.town=town;')
+ s=replace(s,'batch(staticSet,true);batch(plants,false)','scene.userData.town=town;')
  return s
 }
-async function capture(data){
- const {T,world,actor,fox,extras}=window.studio
- const scene=new T.Scene(),atlas=new Image();atlas.src=data;await atlas.decode()
- const {stations}=world(scene,atlas,new T.Texture())
+async function capture(studio,atlas,facade,botany){
+ const {T,world,actor,fox,extras}=studio
+ const scene=new T.Scene()
+ const {stations}=world(scene,atlas,new T.Texture(),facade,botany)
  const geo={},mats={},images={},objects={}
  function add(o,name,relative){
    const g=o.geometry,m=o.material
@@ -38,7 +41,7 @@ async function capture(data){
    const tex=m.map
    if(tex&&!(tex.id in images)){
     const alpha=m.transparent||m.alphaTest>0
-    images[tex.id]=tex.image.toDataURL(alpha?'image/png':'image/jpeg',.97)
+    images[tex.id]=tex.image.toDataURL(alpha?'image/png':'image/jpeg',.937)
    }
    const key=[m.color.getHexString(),tex?.id??'',m.alphaTest||0,m.opacity].join('-')
    mats[key]??={color:m.color.toArray(),map:tex?.id,clip:m.alphaTest||0,opacity:m.opacity}
@@ -46,7 +49,7 @@ async function capture(data){
    const t=relative?relative.clone().multiply(o.matrixWorld):o.matrixWorld
    ;(objects[name]??=[]).push([g.id,key,t.toArray()])
  }
- const town=window.town
+ const town=scene.userData.town
  town.updateMatrixWorld(true);town.traverse(o=>{if(o.isMesh)add(o,o.name)})
  const pet=fox(scene);pet.o.updateMatrixWorld(true)
  pet.o.traverse(o=>{if(o.isMesh&&!o.material.transparent)add(o,'Wildlife/Snow fox')})
@@ -86,16 +89,15 @@ async function capture(data){
  function extras(scene){const state={herbs:[]}
  ${snippets}
  return {baddies,plants}}
- window.studio={T,world,actor,fox,extras}`
- const result=await esbuild.build({stdin:{contents:entry,resolveDir:process.cwd()},write:false,bundle:true,plugins:[{name:'capture',setup(b){
+ module.exports={T,world,actor,fox,extras}`
+ const result=await esbuild.build({stdin:{contents:entry,resolveDir:process.cwd()},write:false,bundle:true,platform:'node',format:'cjs',plugins:[{name:'capture',setup(b){
   b.onLoad({filter:/world\.js$/},()=>({contents:tagWorld()}))
   b.onLoad({filter:/actor\.js$/},()=>({contents:replace(read('actor.js'),'return {equip,pose,bones,point,medal}','return {equip,pose,bones,point,medal,items}')}))
  }}]})
- const b=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined})
- try{
-  const p=await b.newPage()
-  await p.addScriptTag({content:result.outputFiles[0].text})
-  const snapshot=await p.evaluate(capture,'data:image/png;base64,'+fs.readFileSync('assets/materials.png').toString('base64'))
+ const mod={exports:{}}
+ const canvasFactory={createElement(tag){if(tag!=='canvas')throw Error(tag);return createCanvas(1,1)}}
+ new Function('module','exports','document',result.outputFiles[0].text)(mod,mod.exports,canvasFactory)
+ const snapshot=await capture(mod.exports,...await Promise.all(['materials','facade','botany'].map(n=>loadImage('assets/'+n+'.png'))))
   for(const [id,str] of Object.entries(snapshot.images)){
     const file='tile'+id+(str.startsWith('data:image/png')?'.png':'.jpg')
     fs.writeFileSync(path.join(dir,file),Buffer.from(str.split(',')[1],'base64'));snapshot.images[id]=file
@@ -103,5 +105,5 @@ async function capture(data){
   await require('sharp')('assets/lake.png').jpeg({quality:97,chromaSubsampling:'4:4:4'}).toFile(path.join(dir,'lake.jpg'))
   fs.writeFileSync(path.join(dir,'world.json'),JSON.stringify(snapshot))
   console.log(Object.keys(snapshot.objects).length,'groups',snapshot.frames.length,'frames',Object.keys(snapshot.images).length,'textures')
- }finally{await b.close()}
+
 })().catch(e=>{console.error(e);process.exitCode=1})

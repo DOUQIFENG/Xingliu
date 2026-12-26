@@ -12,11 +12,12 @@ assert len([o for o in s.objects if o.name.startswith('House ')])==39
 assert (s.frame_start,s.frame_end,s.render.fps)==(1,144,30)
 assert len([o for o in s.objects if o.parent_type=='BONE'])==13
 packed=[im for im in bpy.data.images if im.source=='FILE']
-assert len(packed)==8 and all(im.packed_file and im.packed_file.size>0 for im in packed)
+assert len(packed)>=16 and all(im.packed_file and im.packed_file.size>0 for im in packed)
 assert not bpy.data.libraries
 assert all(v.groups and abs(sum(g.weight for g in v.groups)-1)<.0001 for v in body.data.vertices)
 assert {b.name for b in arm.data.bones}=={g.name for g in body.vertex_groups}
-assert len(body.data.vertices)>35000
+assert len(body.data.vertices)>=50000 and body.data.uv_layers.get('Portrait')
+assert any('Amber' in im.name for im in packed)
 assert all(m.node_tree.nodes.get('Emission') for m in body.data.materials)
 s.frame_set(32)
 assert arm.pose.bones['Lids'].scale.y<.1
