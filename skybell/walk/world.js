@@ -42,7 +42,7 @@ export function world(scene,atlas,sky){
  }
  const add=(m,x,y,z,w,h,d,s,angle)=>brick(staticSet,m,x,y,z,w,h,d,s,angle)
  // Cylindrical distant matte. The rear half mirrors only the mountains, leaving one island.
- const bg=mesh(scene,new T.CylinderGeometry(136,136,108,192,1,true),new T.ShaderMaterial({
+ const bg=mesh(scene,new T.CylinderGeometry(136,136,560,192,1,true),new T.ShaderMaterial({
    side:T.BackSide,depthWrite:false,uniforms:{sky:{value:sky}},
    vertexShader:'varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
    fragmentShader:`varying vec3 dir;uniform sampler2D sky;

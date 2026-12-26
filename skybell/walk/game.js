@@ -223,7 +223,7 @@ async function ready(){
   $('#needle').style.left=q.value*100+'%'
   if(q.id===11){$('#cue').textContent='鱼线张力　·　收获 '+Math.floor(100*q.catch)+'%';return}
   if(q.id===9){$('#cue').textContent=q.step?'反面煎制 · 及时起锅':'正面煎制 · 注意火候';return}
-  $('#cue').textContent=['合拍拨弦','落锤','翻面','落针','收线'][q.id-7]+'　'+q.step+'/'+q.count+'　·　白线进金区时按确认'
+  $('#cue').textContent=['合拍拨弦','落锤','翻面','落针','收线'][q.id-7]+'　'+q.step+'/'+q.count+'　·　白线进金区时点行动键'
  }
  function endTask(){if(task?.id===11)pitch=.13;reeling=false;task=null;$('#meter').hidden=true;hud()}
  function confirm(dir=1){
