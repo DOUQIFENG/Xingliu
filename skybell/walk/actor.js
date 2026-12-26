@@ -8,6 +8,33 @@ export function shade(g,w,d,height=.024){
  const obj=mesh(g,new T.PlaneGeometry(w,d),basic(0xffffff,{map:oval,transparent:true,depthWrite:false}),0,height,0)
  obj.rotation.x=-pi*.5;return obj
 }
+// Use linear colour ramp stops matching the editable Cycles nodes in avatar.py.
+const unlit=new Set(['liner','lip','blush','sclera','spark','sunlit','honey','umber','glint','light','jewel','shadow'])
+function travelerMaterial(src){
+ if(unlit.has(src.name))return basic(src.color,{side:T.DoubleSide})
+ const m=mat(src.color,{side:T.DoubleSide})
+ const skin=src.name==='skin'
+ m.customProgramCacheKey=()=>skin?'face-v2':'fabric-v2'
+ m.onBeforeCompile=shader=>{
+  const shade=skin?`
+   vec3 dye=mix(vec3(.67,.46,.48),vec3(.91,.685,.701),clamp(v/.29,0.,1.));
+   dye=mix(dye,vec3(1.,.939,.98),clamp((v-.29)/.04,0.,1.));
+   dye=mix(dye,vec3(1.04,1.,1.),clamp((v-.33)/.57,0.,1.));`:`
+   vec3 dye=mix(vec3(.37,.38,.53),vec3(.5,.51,.69),clamp(v/.47,0.,1.));
+   dye=mix(dye,vec3(.79,.81,.92),clamp((v-.47)/.015,0.,1.));
+   dye=mix(dye,vec3(.86,.88,.96),clamp((v-.485)/.205,0.,1.));
+   dye=mix(dye,vec3(1.03,1.015,.986),clamp((v-.69)/.014,0.,1.));
+   dye=mix(dye,vec3(1.13,1.09,1.08),clamp((v-.704)/.296,0.,1.));`
+  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+   vec3 worldNormal=inverseTransformDirection(normal,viewMatrix);
+   float v=dot(worldNormal,vec3(-.46,.73,.49))*.5+.5;
+   ${shade}
+   outgoingLight=diffuseColor.rgb*dye;
+   #include <opaque_fragment>
+  `)
+ }
+ return m
+}
 export function actor(root,model){
  const rig=model.scene;root.add(rig)
  const bones={},cloth=[]
@@ -15,21 +42,32 @@ export function actor(root,model){
   if(o.isBone)bones[o.name]=o
   if(o.isMesh){
    const m=o.material
-   o.material=mat(m.color,{side:T.DoubleSide,emissive:m.color.clone().multiplyScalar(.092)})
+   o.material=travelerMaterial(m);o.material.name=m.name
    if(m.name==='blue')cloth.push(o.material)
    o.castShadow=true;o.frustumCulled=false
   }
  })
+ const lidZ=bones.Lids.position.z
  shade(root,.85,.65)
  const a=bones.GripR,b=bones.GripL
  const sword=group(a,0,-.044,0)
- bar(sword,dark,[0,0,-.15],[0,0,.132],.02)
- ball(sword,gold,0,0,-.139,.039);bar(sword,gold,[-.139,0,.15],[.139,0,.15],.02)
- for(let s of [-1,1])bar(sword,gold,[.08*s,0,.15],[.157*s,0,.205],.023,.006)
- ball(sword,gold,0,0,.16,.053);ball(sword,gem,0,.04,.165,.02)
- const blade=bar(sword,metal,[0,0,.18],[0,0,1.07],.047,.027,4);blade.scale.z=.47
- bar(sword,metal,[0,0,1.06],[0,0,1.22],.028,.0001,4)
- bar(sword,gem,[0,.018,.23],[0,.015,1.05],.009,.003)
+ bar(sword,dark,[0,0,-.142],[0,0,.119],.016)
+ for(let i=0;i<9;i++)bar(sword,leather,[0,0,-.117+i*.025],[0,0,-.113+i*.025],.017)
+ ball(sword,gold,0,0,-.143,.024,.024,.035);ball(sword,gem,0,.021,-.144,.011)
+ for(const z of [-.122,.102,.115])bar(sword,gold,[0,0,z],[0,0,z+.009],.021)
+ for(let s of [-1,1]){
+  bar(sword,gold,[0,0,.14],[.091*s,0,.119],.026,.014,6)
+  bar(sword,gold,[.091*s,0,.119],[.146*s,0,.158],.016,.002,6)
+  bar(sword,gold,[.012*s,0,.152],[.075*s,0,.209],.018,.001,6)
+  bar(sword,metal,[.052*s,0,.135],[.122*s,0,.178],.012,.001,5)
+ }
+ ball(sword,gold,0,0,.148,.042,.025,.061);ball(sword,dark,0,.016,.148,.029,.014,.045)
+ ball(sword,gem,0,.027,.148,.017,.008,.025)
+ const blade=bar(sword,metal,[0,0,.165],[0,0,1.077],.042,.022,4);blade.scale.z=.36
+ const tip=bar(sword,metal,[0,0,1.076],[0,0,1.22],.022,.0001,4);tip.scale.z=.36
+ bar(sword,blue,[0,.012,.201],[0,.007,1.06],.007,.002)
+ bar(sword,gem,[0,.016,.201],[0,.01,.986],.003,.001)
+ for(const i of [-1,1])bar(sword,gold,[.033*i,.008,.182],[.008*i,.017,.312],.009,.001,5)
  const shield=group(b,.032,.156,.088)
  const plate=bar(shield,dark,[0,0,0],[.115,0,0],.362,.35,10)
  bar(shield,gold,[.11,0,0],[.135,0,0],.368,.362,10);bar(shield,blue,[.136,0,0],[.15,0,0],.327,.324,10)
@@ -72,29 +110,34 @@ export function actor(root,model){
  function equip(index){
   job=index
   items.flat().forEach(q=>q.visible=false);items[job].forEach(q=>q.visible=true)
-  const color=[0x203055,0x165275,0x993e42,0x854429,0x255939,0x316560,0x227b5d,0x644379,0x663c2f,0x343f4a,0x932e4f,0x296d88][index]
-  for(const material of cloth){material.color.set(color);material.emissive.copy(material.color).multiplyScalar(.095)}
+  const color=[0x1a3153,0x165275,0x993e42,0x854429,0x255939,0x316560,0x227b5d,0x644379,0x663c2f,0x343f4a,0x932e4f,0x296d88][index]
+  for(const material of cloth)material.color.set(color)
  }
  function pose(dt,t,speed,progress,roll,use,combo,fall){
   stride+=((speed>.1?1:0)-stride)*(1-Math.exp(-dt*14))
   phase+=speed*dt*3
-  const kick=Math.sin(phase)*stride,lift=Math.max(0,Math.cos(phase))*stride
+  const kick=Math.sin(phase)*stride
   const hit=progress<1?Math.sin(progress*pi):0
   const breathe=Math.sin(t*2.88)
   const spin=roll<1?Math.sin(roll*pi):0
-  bones.Hips.position.y=.892+.022*stride*Math.sin(phase*2)+breathe*.005-.125*spin-.11*fall
-  bones.Hips.rotation.set(.11*stride+.5*spin,.12*kick,.025*kick)
-  bones.Chest.rotation.set(-.015+.025*breathe+.13*hit+.63*spin-.12*fall,-.29*kick+hit*(combo===2?-.64:.72),-.073*kick)
-  bones.Head.rotation.set(-.088*stride+.016*breathe-.074*hit,.12*kick+.075*Math.sin(t*.87),.026*Math.cos(t*1.6))
-  bones.Cloth.rotation.set(.21*stride+.056*Math.sin(t*3.4),-.14*kick,.075*breathe)
-  for(let i=0;i<4;i++)bones['Ribbon'+i].rotation.set(.135+.122*Math.sin(t*5.9-i*.9)+.135*stride,i===0?.73+.18*Math.cos(t*2.33):.15*Math.cos(t*4.25-i*.8),.11*Math.sin(t*4+i))
+  const rest=(1-stride)*(1-spin)*(1-hit),sway=Math.sin(t*1.56)
+  bones.Hips.position.y=.887-.015*stride+.031*stride*Math.cos(phase*2)+breathe*.002-.125*spin-.11*fall
+  bones.Hips.rotation.set(.11*stride+.5*spin,.11*kick-.099*rest,.019*kick+.012*rest)
+  bones.Chest.rotation.set(-.027+.017*breathe+.13*hit+.63*spin-.12*fall,-.29*kick+hit*(combo===2?-.64:.72)+(.201+.034*sway)*rest,-.073*kick-.042*rest)
+  bones.Head.rotation.set(-.088*stride+.013*breathe-.074*hit+.025*rest,.12*kick+.073*Math.sin(t*.87)-.092*rest,.031*Math.cos(t*1.6)+.046*rest)
+  const blink=Math.min(Math.abs(t%7.45-1.04),Math.abs(t%7.45-4.26),Math.abs(t%7.45-4.57))
+  bones.Lids.scale.y=.047+.953*Math.min(1,Math.max(0,(blink-.016)/.072))
+  bones.Lids.position.z=lidZ-.011*Math.max(0,1-(bones.Lids.scale.y-.047)*3.7)
+  bones.Nape.rotation.set(.186*stride+.078*Math.sin(4.7*t)+.046,.088*sway,0)
+  bones.Cloth.rotation.set(.28*stride+.038*Math.sin(t*3.4)+.026,-.047*kick,.038*breathe)
+  for(let i=0;i<4;i++)bones['Ribbon'+i].rotation.set((i===0?.084:.011)+.088*Math.sin(t*5.9-i*1.39)+(i===0?.105:0)*stride,i===0?.805+.15*Math.cos(t*2.33)-.52*stride:.137*Math.cos(t*4.25-i*1.29),.111*Math.sin(t*4+i))
   for(const [s,c] of [[1,'L'],[-1,'R']]){
-   const swing=kick*s,knee=stride*Math.max(0,s*Math.cos(phase))*.87
-   bones['Thigh'+c].rotation.x=.59*swing-.22*stride-.73*spin-.25*fall
-   bones['Thigh'+c].rotation.z=.053*s
-   bones['Shin'+c].rotation.x=knee+.18*stride+.89*spin+.41*fall
-   bones['Foot'+c].rotation.x=-knee*.24-.24*swing
-   let u=-.43*swing-.082,v=-.26-.34*stride,z=.096*s,y=0
+   const swing=kick*s,knee=stride*Math.max(0,s*Math.cos(phase))*.99
+   bones['Lock'+c].rotation.set(.175*stride+.068*Math.sin(t*4.7+s*.4),.043*Math.cos(t*2.7+s),s*(.016+.045*Math.sin(t*3.8+s)))
+   bones['Thigh'+c].rotation.set(.63*swing-.27*stride-.73*spin-.25*fall+(s<0?-.125:.057)*rest,.113*s*rest,(.053+.012*s)*s)
+   bones['Shin'+c].rotation.x=knee+.21*stride+.89*spin+.41*fall+(s<0?.148:.028)*rest
+   bones['Foot'+c].rotation.x=-.25*knee-.28*swing-(s<0?.023:.085)*rest
+   let u=-.51*swing+(s<0?.025:.128)*rest,v=-.23-.56*stride-(s>0?.156:.045)*rest,z=(.093+.044*rest)*s,y=(s<0?-.15:-.13)*rest
    if(job===3){u=-.88-.21*swing;v=-1.3;z=.18*s}
    if(job===1&&s>0){u=-.43-hit*.38;v=-.88;y=-.51-hit*.69}
    if(job===4&&s>0){u-=hit*1.19;v=-.19;y=-hit*.33}
@@ -108,10 +151,10 @@ export function actor(root,model){
     else {u-=.8*hit;v-=.74*hit}
    }
    bones['Arm'+c].rotation.set(u,y,z,'YXZ')
-   bones['Fore'+c].rotation.set(v,0,-.049*s)
+   bones['Fore'+c].rotation.set(v,0,-(.068+.124*rest)*s)
    bones['Grip'+c].rotation.set(-.5*(u+v),0,0)
   }
-  sword.rotation.set(.65-hit*.99,(-.52+hit*.33)+(combo===2?1:-1)*Math.sin(2*pi*progress)*.63,0)
+  sword.rotation.set(.68-hit*1.04,(-.44+hit*.28)+(combo===2?1:-1)*Math.sin(2*pi*progress)*.63,0)
   lance.rotation.set(-.48*(1-hit),-.14,0);bow.rotation.x=.18+hit*.76;shield.rotation.y=-.47-hit*.36
   rod.rotation.x=use?.13:-.32
   harp.rotation.x=.82;pan.rotation.x=.23
@@ -123,7 +166,7 @@ export function actor(root,model){
   }
  }
  equip(0)
- const point=group(rod,0,0,2.06);const medal=mesh(bones.Cloth,new T.TorusGeometry(.059,.005,5,24),gold,-.018,-.182,-.095)
+ const point=group(rod,0,0,2.06);const medal=mesh(bones.Cloth,new T.TorusGeometry(.059,.005,5,24),gold,-.018,-.179,-.111)
  return {equip,pose,bones,point,medal}
 }
 export function fox(scene){

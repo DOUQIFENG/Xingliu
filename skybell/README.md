@@ -10,7 +10,9 @@
 
 - 27 · [角色建模源文件](walk/avatar.py) 已完成重制。Blender 4.3.2 生成 39,084 个顶点和 24 根骨骼，增加眼睑、两侧鬓发及后发控制。已分别检查正面、侧面和背面。正在同步实时材质和动画。旧试玩包暂时保留。
 
-## Blender 资产
+- 28 · 完成 24 骨骼角色和整合场景。增加闭眼线条和眨眼动画后，网格为 39,240 个顶点。已在独立目录用 Blender 重新验证 144 帧时间轴、骨骼权重、8 张内嵌贴图与握剑挂点。后续更新离线包和游戏内查看功能。
+
+## 早期 Blender 交付记录
 
 [场景、时间轴和装备切换说明](walk/studio/README.md) · [下载完整工程](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/studio/Skybell-Town.blend)
 

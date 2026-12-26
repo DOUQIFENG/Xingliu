@@ -53,7 +53,7 @@ async function capture(data){
  const pals=extras(new T.Scene())
  pals.baddies.forEach((e,i)=>{e.o.updateMatrixWorld(true);e.body.traverse(o=>{if(o.isMesh)add(o,'Wildlife/Crystal '+(i+1))})})
  pals.plants.forEach((e,i)=>{e.o.updateMatrixWorld(true);e.o.traverse(o=>{if(o.isMesh)add(o,'Wildlife/Star herb '+(i+1))})})
- const dummy=new T.Group(),bones=['Hips','Chest','Head','Cloth','Ribbon0','Ribbon1','Ribbon2','Ribbon3']
+ const dummy=new T.Group(),bones=['Hips','Chest','Head','Cloth','Ribbon0','Ribbon1','Ribbon2','Ribbon3','Lids','LockL','LockR','Nape']
  for(const tag of ['Thigh','Shin','Foot','Arm','Fore','Grip'])bones.push(tag+'L',tag+'R')
  for(let name of bones){let b=new T.Bone();b.name=name;dummy.add(b)}
  const av=actor(new T.Group(),{scene:dummy})
@@ -75,7 +75,7 @@ async function capture(data){
    const speed=i>=36&&i<93?Math.min(4.2,(i-35)*.7,(93-i)*.8):0
    let k=i-100;const combo=k>=15?2:1,cycle=k>=0&&k<30?(k%15)/14:1
    av.pose(1/30,i/30,speed,cycle,1,0,combo,0)
-   frames.push({q:bones.map(b=>av.bones[b].quaternion.toArray()),h:av.bones.Hips.position.y,sword:items[0][0].quaternion.toArray()})
+   frames.push({q:bones.map(b=>av.bones[b].quaternion.toArray()),h:av.bones.Hips.position.y,blink:av.bones.Lids.scale.y,lidDepth:av.bones.Lids.position.z,sword:items[0][0].quaternion.toArray()})
  }
  return {objects,mats,geo,images,bones,gear:Object.values(gear),frames,stations}
 }

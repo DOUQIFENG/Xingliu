@@ -27,8 +27,8 @@ scene.cycles.preview_samples=6
 scene.render.resolution_percentage=100
 scene.render.resolution_x=1600
 scene.render.resolution_y=900
-scene.view_settings.view_transform='AgX'
-scene.view_settings.look='AgX - Medium High Contrast'
+scene.view_settings.view_transform='Standard'
+scene.view_settings.look='None'
 scene.render.image_settings.file_format='PNG'
 scene.render.filepath='//frames/skybell-'
 scene.world=bpy.data.worlds.new('Day | 天光')
@@ -51,13 +51,7 @@ for o in [arm,body]:
 arm.location=(-1.55,-7.5,.022)
 arm.rotation_euler.z=.07
 arm.show_in_front=False
-for m in body.data.materials:
-    p=m.node_tree.nodes.get('Principled BSDF')
-    p.inputs['Roughness'].default_value=.88
-    p.inputs['Specular IOR Level'].default_value=.18
-    p.inputs['Emission Color'].default_value=m.diffuse_color
-    p.inputs['Emission Strength'].default_value=.24 if m.name in ('hair','skin','blue','wave','eyes','scarf') else .1
-
+# Keep the authored cel shaders from Aster.blend.
 def load(file):
     im=bpy.data.images.load(str(TMP/file))
     im.pack()
@@ -152,6 +146,11 @@ for f,sample in enumerate(src['frames'],start=1):
         pb=arm.pose.bones[name];pb.rotation_mode='QUATERNION'
         pb.rotation_quaternion=quat(q)
         pb.keyframe_insert(data_path='rotation_quaternion',frame=f,group=name)
+    eyes=arm.pose.bones['Lids']
+    eyes.location.z=sample['lidDepth']
+    eyes.keyframe_insert(data_path='location',frame=f,group='Lids')
+    eyes.scale.y=sample['blink']
+    eyes.keyframe_insert(data_path='scale',frame=f,group='Lids')
     hips=arm.pose.bones['Hips']
     hips.location.y=sample['h']-.89
     hips.keyframe_insert(data_path='location',frame=f,group='Hips')
@@ -197,7 +196,11 @@ def camera(name,pos,look,lens):
     return o
 scene.camera=camera('Camera 01 · 旅人与雪狐',(-.45,-11.62,.91),(-.45,-7.5,1.405),25)
 camera('Camera 02 · 俯瞰街区',(28,-46,37),(0,3,1),42)
-camera('Camera 03 · 角色近景',(-1.21,-9.59,1.45),(-1.55,-7.5,1.367),41)
+portrait=camera('Camera 03 · 角色近景',(-1.137,-9.19,1.054),(-1.404,-7.51,1.442),46)
+portrait.data.dof.use_dof=True
+portrait.data.dof.focus_distance=(portrait.location-Vector((-1.55,-7.588,1.56))).length
+portrait.data.dof.aperture_fstop=5.3
+portrait.data.dof.aperture_blades=8
 def light(name,kind,loc,dst,power,colour,size):
     d=bpy.data.lights.new(name,kind);d.energy=power;d.color=colour
     o=bpy.data.objects.new(name,d);coll['Light'].objects.link(o)
@@ -210,7 +213,7 @@ light('Amber rim','AREA',(-.4,-5.3,3.4),(-1.55,-7.5,1),177,(1,.74,.43),2.5)
 info=bpy.data.texts.new('START · 打开说明')
 info.write("""钟湾镇 · 晨钟试炼 / Skybell
 空格播放 144 帧，时间轴已有待机、原地跑、停步和挥剑标记。
-选中 Aster 后进入姿态模式编辑。直剑附着 GripR，雪狐与晶灵是静态模型。
+选中 Aster 后进入姿态模式编辑。LockL、LockR 和 Nape 驱动发束，Lids 控制眨眼。直剑附着 GripR，雪狐与晶灵是静态模型。
 11 号集合中的其他装备默认隐藏。若要替换，请关闭直剑并开启目标物件的眼睛及相机图标。
 01 旅人，02 晶灵与雪狐，03 广场与桥，04 钟楼，05 临街房屋，06 工坊，07 植物，08 远处建筑。
 选择相机并按 Ctrl + 数字键盘 0 切换。F12 渲染，全部纹理已打包。
@@ -228,7 +231,7 @@ for screen in bpy.data.screens:
             sp.shading.type='SOLID';sp.shading.color_type='MATERIAL'
             sp.shading.show_cavity=True
 scene.frame_set(1);bpy.context.view_layer.update()
-assert len(arm.data.bones)==20 and len(src['frames'])==144
+assert len(arm.data.bones)==len(src['bones'])==24 and len(src['frames'])==144
 assert all(i.packed_file for i in bpy.data.images if i.source=='FILE')
 bpy.context.preferences.filepaths.save_version=0
 bpy.ops.wm.save_as_mainfile(filepath=str(dest),compress=True,relative_remap=False)

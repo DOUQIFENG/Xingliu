@@ -108,8 +108,6 @@ def nose(x,y):return .0152*exp(-(x/.011)**2-((y-1.509)/.011)**2)+.0042*exp(-(x/.
 def zface(x,y):
  rx,rz,z=interp(profile,y);return z+rz*sqrt(max(0,1-(x/rx)**2))+nose(x,y)
 shell(N,'skin',[(y,rx,rz,0,z) for y,rx,rz,z in profile],72,func=lambda x,y,z,a:(x,y,z+(nose(x,y) if cos(a)>0 else 0)))
-def plane(j,m,ps,depth):
- polygon(j,m,[(x,y,zface(x,y)+depth) for x,y in ps])
 def line(j,m,ps,depth,k=3):
  points=spline(ps,k)
  strand(j,m,[(x,y,zface(x,y)+depth,max(.00008,r)) for x,y,r in points],6,width=(0,1,0),thin=.53)
@@ -121,6 +119,8 @@ def ellipse(j,m,x,y,rx,ry,z,turn=0,n=20):
   ids.append(v((u,w,zface(u,w)+z),j))
  for i in range(n):face([center,ids[i-1],ids[i]],m)
 for s in [-1,1]:
+ # An ink line beneath the sclera becomes visible as the lids retract.
+ line(N,'liner',[(s*x,y,d) for x,y,d in [(.024,1.545,.0002),(.047,1.541,.00119),(.063,1.541,.00156),(.079,1.545,.00162),(.085,1.548,.00023)]],.00065)
  gem(N,'skin',(.119*s,1.529,-.003),(.017,.028,.017),12,7)
  gem(N,'gold',(.126*s,1.503,.004),(.008,.009,.007))
  gem(N,'jewel',(.126*s,1.485,.004),(.004,.012,.004),6,5)
@@ -224,7 +224,7 @@ strand(N,'gold',[(.115+.018*cos(a),1.607+.021*sin(a),.11-.022*cos(a),.0004+.0038
 gem(N,'light',(.11,1.614,.121),(.004,.005,.004))
 # Scale the head about the jaw, including the four local pivots.
 headScale=.888
-V[:]=[(x*headScale,y*headScale,1.432+(z-1.432)*headScale) for x,y,z in V]
+V[:]=[(x*headScale,(y-(.00145 if E in w else 0))*headScale,1.432+(z-1.432)*headScale) for (x,y,z),w in zip(V,weights)]
 # A tailored fitted coat with adaptive side panels.
 def waist(y):return mix(H,T,(y-.965)/.136)
 shell(T,'skin',[(1.311,.078,.061),(1.361,.058,.054),(1.408,.048,.049),(1.468,.054,.053),(1.489,.06,.063)],24,2)
@@ -343,7 +343,7 @@ gem(H,'jewel',(.138,.942,.087),(.008,.009,.004))
 # Navy shoulder yoke, curved scalloped edge and compass pin.
 def yoke(x,y,z,a):
  u=abs(sin(a))
- return (x,y+.026*cos(a)**2+.004*cos(a)-.003*sin(a)+.079*u**5*(1-(y-1.28)/.105),z-.014)
+ return (x,y+.026*cos(a)**2+.004*cos(a)-.003*sin(a)+.080*u**5*(1-(y-1.28)/.105),z-.014-.024*max(0,cos(a))**2*min(1,max(0,(y-1.292)/.036)))
 shell(T,'blue',[(1.282,.179,.137),(1.302,.179,.128),(1.341,.168,.121),(1.367,.142,.093),(1.374,.079,.068)],56,2,yoke,cap=False)
 shell(T,'gold',[(1.28,.18,.138),(1.286,.18,.138)],56,func=yoke,cap=False)
 # Curved cape and separate double piping. Its bottom sweeps towards the right shoulder.
@@ -373,8 +373,8 @@ for k,(y,w,d,m) in enumerate([(1.351,.128,.128,'rust'),(1.366,.134,.131,'scarf')
  def loop(a):return (w*sin(a),y+.019*sin(a+.46*k)-.021*cos(a),d*cos(a))
  strand(T,m,[(*loop(a),.014+.005*cos(3*a+2*k)) for a in [i*TAU/42 for i in range(43)]],9,(0,1,0),.73)
  strand(T,'silk',[(x,h+.009,z+.009,.0019+.0015*sin(i*pi/33)) for i in range(30) for x,h,z in [loop(-1.57+.104*i)]],5)
-gem(T,'blue',(.124,1.332,.102),(.033,.035,.017))
-compass(T,.124,1.332,.12,.034,1)
+gem(T,'blue',(.124,1.332,.099),(.033,.035,.017))
+compass(T,.124,1.332,.117,.034,1)
 gem(T,'rust',(-.073,1.372,-.112),(.049,.048,.045))
 def ribbonW(t):
  val=min(3,max(0,t-.4));low=min(2,int(val));return mix('Ribbon'+str(low),'Ribbon'+str(low+1),val-low)
