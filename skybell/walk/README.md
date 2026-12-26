@@ -1,8 +1,10 @@
 # 钟湾镇 · 晨钟试炼 0.2
 
-[下载离线试玩包](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/Skybell-Walk.zip) · [角色 Blender 源文件](assets/Aster.blend) · [角色 GLB](assets/Aster.glb) · [交接说明](../HANDOFF.md)
+**[网页直接试玩](https://skybell-play.robert-brown-2014.chatgpt.site)** · [下载离线试玩包](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/Skybell-Walk.zip) · [角色 Blender 源文件](assets/Aster.blend) · [角色 GLB](assets/Aster.glb) · [交接说明](../HANDOFF.md)
 
 解压后用支持 WebGL 2 的浏览器打开 Skybell-Walk.html，点「进入钟湾镇」。无需登录或联网。手机横屏能看到更宽的街景。部分文件预览器不会执行游戏脚本，可先将文件保存在本机，再用浏览器打开。
+
+浏览器打开在线版时，优先使用 WebGL 2。设备不支持时网页自动切换到兼容模式，同一地图和骨骼在 CPU 上绘制，分辨率较低，省略动态投影。使用系统浏览器横屏体验较好。各浏览器和离线文件之间不共享进度。
 
 ## 查看旅人
 
@@ -60,6 +62,7 @@ blender --background --factory-startup --python-exit-code 1 --python avatar.py
 | world.js | 石路、房屋、钟塔、手工坊、码头、实时水面、贴图、远景、活动范围与碰撞 |
 | game.js | 触摸和键鼠、镜头、音效、敌人、试炼、存档和设置 |
 | page.html | 标题、职业、进度与操作界面 |
+| web.cjs、portable.js | 线上版资源拆分与无 WebGL 2 时的兼容渲染。先生成离线文件，再运行 `node web.cjs /一个全新的绝对路径/dist` |
 | build.cjs | 打包程序、GLB 和 WebP 纹理至离线 HTML |
 | test.cjs | 独立测试构建，游戏发布文件不包含测试接口 |
 

@@ -22,15 +22,25 @@ for(const id of ['cover','lake','atlas','hero']){
  if(!header.endsWith(';base64')||!b64)throw Error('Missing embedded asset: '+id)
  assets[id]=write(id,id==='hero'?'glb':'webp',Buffer.from(b64,'base64'))
 }
-const game=write('skybell','js','window.ART='+JSON.stringify(assets)+';\n'+html.slice(split+2,end).replaceAll('<\\/script','</script'))
+// Keep the offline game unchanged. Only vary the renderer at web startup.
+let source=fs.readFileSync(path.join(__dirname,'game.js'),'utf8')
+const g=source.indexOf('if(!gl){')
+const gpu=source.indexOf('new T.WebGLRenderer',g)
+const rest=source.indexOf('renderer.setSize',gpu)
+if(g<0||gpu<g||rest<gpu)throw Error('Renderer bootstrap does not match game.js')
+source=source.slice(0,g)+`import {portable} from './portable.js'
+if(!gl)document.querySelector('#ver').textContent='晴昼　·　兼容模式 0.2'
+const renderer=gl?${source.slice(gpu,rest).trim()}:portable(glCanvas)
+`+source.slice(rest)
+const built=require('esbuild').buildSync({stdin:{contents:source,resolveDir:__dirname},bundle:true,write:false,minify:true,target:'es2020',legalComments:'inline'})
+const game=write('skybell','js','window.ART='+JSON.stringify(assets)+';\n'+built.outputFiles[0].text)
 const loader=write('start','js',`
 const intro=document.querySelector('#intro')
 const enter=document.querySelector('#enter')
 const reload=document.querySelector('#retry')
 function fail(){
  if(!enter.disabled||!reload.hidden)return
- if(!intro.textContent.includes('WebGL')&&!intro.textContent.includes('加载失败'))intro.textContent='小镇加载失败，请检查网络后重试。'
- if(enter.textContent.includes('硬件加速'))intro.textContent='当前浏览器未开启 WebGL 2，请用 Chrome 或系统浏览器打开本页。'
+ intro.textContent='小镇加载失败，请检查网络后重试。'
  reload.hidden=false
 }
 reload.onclick=()=>location.reload()
