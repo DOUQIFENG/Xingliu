@@ -4,6 +4,10 @@
 
 接手请读[交接说明](HANDOFF.md)，继续使用 `skybell-art` 分支的 `skybell/`。
 
+## 当前开发 · 旅人重制
+
+- 26 · 保持晴昼原画的短发、橙色围巾和海军蓝披肩。重建人物造型、服饰、绑定过渡和动作，再统一替换游戏及 Blender 工程并执行回归测试。可玩包在整合验证后更新。
+
 ## Blender 资产
 
 [场景、时间轴和装备切换说明](walk/studio/README.md) · [下载完整工程](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/studio/Skybell-Town.blend)
