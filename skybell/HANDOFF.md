@@ -12,20 +12,27 @@ git log -5 --oneline -- .
 
 如已有本地副本，先检查工作树并保留本地工作，再同步分支。若两人同时开发，可从当前提交另开工作分支。每完成一个可检查的阶段，就提交相应源文件、测试结果和 README 进度。此目录之外是原有星流项目，不要把预览直接推入 main 或覆盖现有站点。
 
+## 0.2 接手状态
+
+- 上一轮重制已整合进游戏和 Blender。运行时点击「查看旅人」，拖动转身，查看近景、全身或跑动。左右切换职业仅试穿，「返回」恢复原位置和职业。确认后才会保存职业。
+- [近景成片](walk/studio/Skybell-0.2.png) 对应完整工程 03 号相机的第 9 帧。独立模型与游戏共用 39,240 顶点的 Blender 原始网格，导出 GLB 时材质边界可能拆分顶点。保留 Lids、LockL、LockR、Nape 名称与父子关系。
+- 修改网格时从 walk/avatar.py 生成资产。脚本先导出带基础色的 GLB，再把分段着色节点写入 Aster.blend，浏览器由 actor.js 实现对应材质。若从手改的 Blender 文件单独导出，需保留基础色、材质名称和骨架。重做动作或装备后分别重建网页及 [整合工程](walk/studio/README.md)。
+- 已在独立目录重开 Blender 场景并验证。浏览器测试覆盖查看旅人、换职、眨眼、七个任务及通关存档。后续建议先检查真机帧率与不同职业的动作衔接，再拓展内容。
+
 ## Blender 美术入口 · 当前可编辑工程
 
 [Skybell-Town.blend](walk/studio/Skybell-Town.blend) 采用实际游戏街区几何体和 Aster.blend 的角色绑定。查看[场景说明](walk/studio/README.md)了解 3 个相机、装备开关、时间轴和验证脚本。角色为单一骨架，时间轴包含 144 帧待机、原地跑和挥剑动作。远山与悬岛是背景筒，宠物与晶灵为静态模型。浏览器的程序化场景与 Blender 编辑之间尚无自动回写功能。
 
-## 游戏入口 · 晨钟试炼 0.1
+## 游戏入口 · 晨钟试炼 0.2
 
 **先看 [walk](walk/README.md)，下载 [离线试玩包](walk/Skybell-Walk.zip)。** 游戏入口在 ZIP 里的 Skybell-Walk.html，解压后用支持 WebGL 2 的浏览器打开。主源码在 walk/game.js。不要把旧版对比页或职业图鉴当成可玩版。
 
 - 实际可玩的功能有第三人称漫游、触屏和键鼠操控、交互与碰撞、随时换职、闪避、七种钟印、敲钟和本地存档。可以只靠生活职业通关。收集三枚后过石桥去钟楼。
-- 目前只有一位 20 骨骼旅人。编辑 [Aster.blend](walk/assets/Aster.blend) 后导出 [Aster.glb](walk/assets/Aster.glb)，或从 walk/avatar.py 再生成。步态、攻击、围巾、武器和雪狐在 walk/actor.js 中驱动。角色没有预烘焙动作。场景几何体与水面运行时在 walk/world.js 构建，山景和悬岛只作远景。对比原画，当前模型和材质偏简化。
+- 目前只有一位 24 骨骼旅人。编辑 [Aster.blend](walk/assets/Aster.blend) 后导出 [Aster.glb](walk/assets/Aster.glb)，或从 walk/avatar.py 再生成。步态、攻击、眨眼、发束、围巾、武器和雪狐在 walk/actor.js 中驱动。单独的 GLB 不含预烘焙动作，整合场景含 144 帧动作。场景几何体与水面运行时在 walk/world.js 构建，山景和悬岛只作远景。角色使用共用的分段明暗色阶，发束、衣饰和五官均为立体几何体。
 - 游戏从 roles/roles.js 读取职业顺序与名称，战斗和生产实现在 walk/game.js。现在只装备一个职业。旧版主副职 66 个组合仍属设计资料。原型使用 Three.js / WebGL 2 和 JavaScript，尚未使用星流编译或运行游戏逻辑。未制作 APK。
 - 构建和测试命令见 [试玩版说明](walk/README.md)。已在 Chromium 软件 WebGL 环境中做了横竖屏检查，模拟触屏摇杆从广场出发接近晶灵并换职。回归测试覆盖全部职业切换、七项试炼和敲钟后存档恢复。真机性能、手机文件管理器打开方式待实测。
 - 继续开发可先补动作过渡和装备外观，再考虑把已验证的单职业技能组合到主副职中。存档键 skybell-walk-01。若调整数据结构，请保持旧存档兼容。
-- 本次离线 HTML 的 SHA-256 为 1297c90fce613a5bf7ede1bb8a46f4c2332b2cafc9e694475770ee27562e4c49。
+- 本次离线 HTML 的 SHA-256 为 cf04d94d5ea8e85ca4b39a741c1fbaadd212e011783ea06764582f3835b0a288。
 
 ## 上一轮资料 · 12 种职业
 
