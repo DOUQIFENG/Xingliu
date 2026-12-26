@@ -46,10 +46,10 @@ export function world(scene,atlas,sky){
    side:T.BackSide,depthWrite:false,uniforms:{sky:{value:sky}},
    vertexShader:'varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
    fragmentShader:`varying vec3 dir;uniform sampler2D sky;
-   void main(){float a=atan(dir.x,-dir.z); float u=a/2.25+.651;
+   void main(){float a=atan(dir.x,-dir.z); float u=a/2.22+.68;
    if(u>1.){u=1.-(u-1.)*.82;}if(u<0.)u=-u*.72;
-   float v=.258+dir.y/95.;vec3 c=texture2D(sky,vec2(u,clamp(v,.0,.995))).rgb;
-   c=mix(c,vec3(.13,.386,.753),smoothstep(.875,1.,v));gl_FragColor=vec4(c,1.);
+   float v=.258+dir.y/85.;vec3 c=texture2D(sky,vec2(u,clamp(v,.0,.995))).rgb;
+   c=mix(c,vec3(.13,.387,.753),smoothstep(.875,1.,v));gl_FragColor=vec4(c,1.);
    #include <colorspace_fragment>
    }`}),0,0,0)
  bg.scale.y=1.02;bg.renderOrder=-99
@@ -239,7 +239,7 @@ export function world(scene,atlas,sky){
    block(x,z,.86,.86,false);add(lightwood,x,.41,z,.8,.82,.8);for(let yy of [.08,.72])add(dark,x,yy,z,.84,.08,.84)
  }
  for(let i=0;i<2;i++){
-  const [x,z]=i?[5.15,-8]:[-6.15,-2.8]
+  const [x,z]=i?[5.3,-7.3]:[-6.15,-2.8]
   add(edge,x,.05,z,.9,.1,.9)
   bar(staticSet,black,[x,0,z],[x,3.15,z],.071)
   bar(staticSet,black,[x,.1,z],[x,.68,z],.17,.118)

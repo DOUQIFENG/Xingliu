@@ -81,6 +81,23 @@ article p{font-size:14px;line-height:1.75;color:#c5dce5;margin:8px 0 15px;white-
  #grid{grid-template-columns:repeat(2,1fr)}#msg{top:17%;max-width:90%}
  #deck{bottom:max(28px,env(safe-area-inset-bottom))}#stick{bottom:max(29px,env(safe-area-inset-bottom))}
 }
+
+#challenge{display:flex;flex-direction:column;gap:8px;margin-top:15px;align-items:center}
+#challenge button{padding:6px 20px;background:#1d4c61}
+#challenge button:active{color:var(--gold)}
+#challenge:empty{display:none}
+#challenge .steps{letter-spacing:6px;font-size:18px;color:var(--gold)}
+#challenge .steps span{color:#65d9b4}
+#challenge p{font-size:13px;color:#c5ebed}
+#cue{line-height:1.5}
+#meter{pointer-events:auto}
+#track.off{display:none}
+#meter.fire #track{background:linear-gradient(90deg,#297f92,#c28850,#d64c1b)}
+#meter.fire #zone{background:#a5f0a8}
+#nearFish{font-size:12px}
+#challenge #progress{height:5px;width:100%;background:#32566a;border-radius:4px}
+#challenge #progress span{background:#78e6d3;height:5px;border-radius:4px;display:block}
+@media (max-height:500px){#meter{top:49%;width:305px}#msg{top:24%;font-size:12px;max-width:50%}}
 </style></head><body>
 <div id="cover">
  <div id="title"><small>S K Y B E L L</small><h1>钟湾镇</h1><h2>晨钟试炼</h2>
@@ -97,7 +114,7 @@ article p{font-size:14px;line-height:1.75;color:#c5dce5;margin:8px 0 15px;white-
  <div id="stick"><div id="knob"></div></div>
  <div id="deck"><button id="dodge">闪避</button><button id="act"><b>✧</b><span>挥剑</span></button></div>
  <button id="prompt" hidden></button>
- <div id="meter" hidden><div id="cue"></div><div id="track"><div id="zone"></div><div id="needle"></div></div></div>
+ <div id="meter" hidden><div id="cue"></div><div id="track"><div id="zone"></div><div id="needle"></div></div><div id="challenge"></div></div>
  <div id="hint">WASD 移动　拖动视角　J 行动　空格闪避　E 互动　C 换职</div>
 </div>
 <div id="modal" hidden><article><header><h2 id="title2"></h2><button id="close" aria-label="关闭">×</button></header><div id="panel"></div></article></div>

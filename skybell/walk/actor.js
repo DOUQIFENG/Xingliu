@@ -87,7 +87,7 @@ export function actor(root,model){
   bones.Chest.rotation.set(-.015+.025*breathe+.13*hit+.63*spin-.12*fall,-.29*kick+hit*(combo===2?-.64:.72),-.073*kick)
   bones.Head.rotation.set(-.088*stride+.016*breathe-.074*hit,.12*kick+.075*Math.sin(t*.87),.026*Math.cos(t*1.6))
   bones.Cloth.rotation.set(.21*stride+.056*Math.sin(t*3.4),-.14*kick,.075*breathe)
-  for(let i=0;i<4;i++)bones['Ribbon'+i].rotation.set(.135+.122*Math.sin(t*5.9-i*.9)+.135*stride,i===0?.53+.14*Math.cos(t*2.33):.14*Math.cos(t*4.25-i*.8),.11*Math.sin(t*4+i))
+  for(let i=0;i<4;i++)bones['Ribbon'+i].rotation.set(.135+.122*Math.sin(t*5.9-i*.9)+.135*stride,i===0?.73+.18*Math.cos(t*2.33):.15*Math.cos(t*4.25-i*.8),.11*Math.sin(t*4+i))
   for(const [s,c] of [[1,'L'],[-1,'R']]){
    const swing=kick*s,knee=stride*Math.max(0,s*Math.cos(phase))*.87
    bones['Thigh'+c].rotation.x=.59*swing-.22*stride-.73*spin-.25*fall
@@ -113,7 +113,7 @@ export function actor(root,model){
   }
   sword.rotation.set(.65-hit*.99,(-.52+hit*.33)+(combo===2?1:-1)*Math.sin(2*pi*progress)*.63,0)
   lance.rotation.set(-.48*(1-hit),-.14,0);bow.rotation.x=.18+hit*.76;shield.rotation.y=-.47-hit*.36
-  rod.rotation.x=use?.45:-.32
+  rod.rotation.x=use?.13:-.32
   harp.rotation.x=.82;pan.rotation.x=.23
   for(const part of [swish,rim]){
    part.visible=hit>.27&&job<=3
@@ -123,7 +123,8 @@ export function actor(root,model){
   }
  }
  equip(0)
- return {equip,pose,bones}
+ const point=group(rod,0,0,2.06);const medal=mesh(bones.Cloth,new T.TorusGeometry(.059,.005,5,24),gold,-.018,-.182,-.095)
+ return {equip,pose,bones,point,medal}
 }
 export function fox(scene){
  const o=group(scene),q=group(o),feet=[];shade(o,.64,.76)

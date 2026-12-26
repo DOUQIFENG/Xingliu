@@ -12,7 +12,7 @@ renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
 scene.background=new T.Color(0x65a7e1);scene.fog=new T.FogExp2(0xcae5f5,.012)
 const sun=new T.DirectionalLight(0xfff1db,2.5)
 sun.position.set(22,24,9);sun.castShadow=true
-Object.assign(sun.shadow.camera,{left:-28,right:28,top:28,bottom:-28,near:.8,far:85});sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00027;sun.shadow.normalBias=.029
+Object.assign(sun.shadow.camera,{left:-28,right:28,top:28,bottom:-28,near:.8,far:85});sun.shadow.mapSize.setScalar(matchMedia('(pointer:coarse)').matches?1024:1536);sun.shadow.bias=-.00027;sun.shadow.normalBias=.029
 scene.add(sun,sun.target,new T.HemisphereLight(0xe6f4ff,0xffe1d9,1.68))
 async function ready(){
  const tex=new T.TextureLoader()
@@ -27,7 +27,7 @@ async function ready(){
  const fresh=()=>({badges:[],herbs:[],job:0,won:false,kills:0,fish:0,meals:0,hp:100,muted:false,invert:false})
  let state={...fresh(),...read()},storage=true
  function save(){try{localStorage.setItem(dataKey,JSON.stringify(state))}catch{storage=false}}
- let t=0,yaw=0,pitch=.127,range=3.57,focus=.52,job=state.job,playing=false,started=false
+ let t=0,yaw=0,pitch=.069,range=3.43,focus=.52,job=state.job,playing=false,started=false
  let keys={},stick={x:0,y:0},viewId=null,stickId=null,dx=0,dy=0,paused=false,hold=false,task=null
  const pointer=vec(),velocity=vec(),dash=vec(),direction=vec()
  const clamp=T.MathUtils.clamp, PI=Math.PI
@@ -35,6 +35,20 @@ async function ready(){
  let quality='auto',audio=null,last=0,good=0,bad=0,scale=1
  let panelType='',target=null,guide=null,near=null
  const names=['广场守卫','调配药剂','湖畔演奏','锻造','烹饪','裁衣','钓鱼']
+ const line=new T.Line(new T.BufferGeometry().setFromPoints([vec(),vec()]),new T.LineBasicMaterial({color:0xfffbda}))
+ scene.add(line);line.visible=false;line.frustumCulled=false
+ const redFloat=group(scene);ball(redFloat,mat(0xff391c),0,0,0,.095,.11,.095)
+ bar(redFloat,mat(0xffedc4),[0,.06,0],[0,.25,0],.023)
+ redFloat.visible=false
+ let reeling=false
+ function gear(){
+   const visible=task?.id===11
+   redFloat.visible=visible;line.visible=visible
+   if(!visible)return
+   redFloat.position.set(-6+.86*Math.sin(t*3),-.734+.045*Math.sin(11*t),-23.5+1.76*task.catch)
+   const end=av.point.getWorldPosition(vec()),geo=line.geometry.attributes.position
+   geo.setXYZ(0,end.x,end.y,end.z);geo.setXYZ(1,...redFloat.position.toArray());geo.needsUpdate=true
+ }
  const skill=['挥剑','盾击','突刺','崩拳','射箭','追猎','调配','演奏','锻造','烹饪','裁衣','下竿']
  const desc=['三段连斩','迎击并格挡','远距贯穿','近身快攻','自动瞄准目标','指挥雪狐出击','采集 3 株花草','合拍演奏 3 次','打造精钢武器','用鲜鱼做烤鱼','缝制轻身披肩','看浮标收线']
  const badgeIndex=i=>i<6?0:i-5
@@ -104,10 +118,10 @@ async function ready(){
   save();hud()
  }
  function hud(){
-  $('#stars').textContent=state.won?'已敲响':Math.min(3,state.badges.length)+' / 3'
+  av.medal.visible=state.won;$('#stars').textContent=state.won?'已敲响':Math.min(3,state.badges.length)+' / 3'
   $('#fill').style.width=state.hp+'%'
   $('#job').textContent=roster[job].name
-  $('#act span').textContent=task?'确认':skill[job]
+  $('#act span').textContent=task?({11:'收线',10:'右针',9:'翻面',8:'落锤',7:'拨弦'}[task.id]):skill[job]
   $('#act b').textContent=task?'◆':job<6?'✦':job<8?'♫':'✧'
  }
  function equip(i,notify=true){
@@ -133,7 +147,7 @@ async function ready(){
   return slots.find(s=>s.job===j)
  }
  function clearInput(){
-  keys={};hold=false;viewId=null;stickId=null;stick={x:0,y:0};$('#knob').style.transform=''
+  keys={};hold=false;reeling=false;viewId=null;stickId=null;stick={x:0,y:0};$('#knob').style.transform=''
   velocity.set(0,0,0)
  }
  function resume(){clearInput();$('#modal').hidden=true;paused=false;panelType='';last=performance.now()}
@@ -159,7 +173,7 @@ async function ready(){
   $('#mute').onclick=()=>{state.muted=!state.muted;save();pause()}
   $('#flip').onclick=()=>{state.invert=!state.invert;save();pause()}
   $('#quality').onclick=()=>{quality={auto:'low',low:'high',high:'auto'}[quality];qualityMode();pause()}
-  $('#home').onclick=()=>{if(task)endTask();p.set(-1.55,0,7.5);yaw=0;pitch=.127;hero.rotation.y=PI;range=3.57;resume()}
+  $('#home').onclick=()=>{if(task)endTask();p.set(-1.55,0,7.5);yaw=0;pitch=.069;hero.rotation.y=PI;range=3.43;resume()}
   $('#continue').onclick=resume
   $('#menu').onclick=()=>{save();if(task)endTask();resume();playing=false;$('#cover').hidden=false;$('#hud').hidden=true;$('#enter').textContent='继续旅程'}
  }
@@ -172,34 +186,68 @@ async function ready(){
   $('#stay').onclick=resume
  }
  function startTask(i){
+  if(i===11&&near&&near.job===11)hero.rotation.y=PI
   if(i===9&&!state.fish){equip(11,false);hint('需要鲜鱼 · 已换上鱼竿，前往木码头');return}
   if(job!==i)equip(i,false)
   const count={7:3,8:3,9:2,10:3,11:2}[i]
-  task={id:i,step:0,count,age:0,center:i===11?.72:.5,span:i===8?.295:.34,value:0}
+  task={id:i,step:0,count,age:0,center:i===11?.52:i===9?.74:.5,span:i===11?.53:i===9?.31:.34,value:0,catch:0,seq:Array.from({length:6},()=>Math.random()>.5?1:0)}
+  reeling=false
+  $('#track').classList.toggle('off',i===10)
+  $('#meter').classList.toggle('fire',i===9)
+  $('#challenge').innerHTML= i===11?'<div id="progress"><span></span></div><p>按住收线，松开卸力。让白线留在金区。</p>':i===10?'<div class="steps"></div><div class="row"><button id="stL">左针 E</button><button id="stR">右针 J</button></div>':i===9?'<p>火候进入绿色区后翻面，烤好两面即可。</p>':''
+  if(i===10){$('#stL').onclick=()=>confirm(0);$('#stR').onclick=()=>confirm(1)}
+  if(i===11){yaw=0;pitch=.52}
   hero.rotation.y=i===11?PI:i===7?0:Math.atan2(near.x-p.x,near.z-p.z)
   $('#meter').hidden=false;$('#msg').style.opacity=0;msgClock=0
   tone(392);hud();showMeter()
  }
- function showMeter(){
+ function showMeter(dt=0){
   const q=task
-  q.value=.5-.5*Math.cos(q.age*[0,0,0,0,0,0,0,4.5,3.45,2.92,3.74,3.12][q.id])
+  if(q.id===10){
+   $('#cue').textContent='沿着箭头缝合 · '+q.step+'/6'
+   $('.steps').innerHTML='<span>'+q.seq.slice(0,q.step).map(i=>i?'→':'←').join('')+'</span>'+q.seq.slice(q.step).map(i=>i?'→':'←').join('')
+   return
+  }
+  if(q.id===11){
+    q.value=clamp(q.value+dt*((reeling?.56:-.36)+Math.sin(q.age*5)*.17),0,1)
+    if(q.value>.255&&q.value<.785)q.catch+=dt*.49
+    if(q.value>=.97){q.value=.45;q.catch=Math.max(0,q.catch-.28);tone(160);hint('鱼在挣扎 · 松一下线',1.1)}
+    $('#progress span').style.width=100*q.catch+'%'
+    if(q.catch>=1){finishTask();return}
+  }else if(q.id===9){
+   q.value=Math.min(1,q.age*(q.step?.46:.35))
+   if(q.value>=1){q.age=0;q.value=0;tone(185);hint('火太旺了 · 这一面重来',1)}
+  }else q.value=.5-.5*Math.cos(q.age*(q.id===7?3.38:3.08))
+
   $('#zone').style.left=(q.center-q.span/2)*100+'%';$('#zone').style.width=q.span*100+'%'
   $('#needle').style.left=q.value*100+'%'
+  if(q.id===11){$('#cue').textContent='鱼线张力　·　收获 '+Math.floor(100*q.catch)+'%';return}
+  if(q.id===9){$('#cue').textContent=q.step?'反面煎制 · 及时起锅':'正面煎制 · 注意火候';return}
   $('#cue').textContent=['合拍拨弦','落锤','翻面','落针','收线'][q.id-7]+'　'+q.step+'/'+q.count+'　·　白线进金区时按确认'
  }
- function endTask(){task=null;$('#meter').hidden=true;hud()}
- function confirm(){
+ function endTask(){if(task?.id===11)pitch=.13;reeling=false;task=null;$('#meter').hidden=true;hud()}
+ function confirm(dir=1){
   const q=task
+  if(!q)return
+  if(q.id===11){reeling=true;return}
+  if(q.id===10){
+   if(dir===q.seq[q.step]){q.step++;tone(392+q.step*61);attack=0;swingTime=.25}else{q.step=Math.max(0,q.step-1);tone(150)}
+   if(q.step===6)finishTask();else showMeter()
+   return
+  }
   if(Math.abs(q.value-q.center)>q.span/2+.003){tone(170,.18,.052,.53);hint('再试一次，进度保留',.85);return}
   q.step++;tone([392,523,659,784][q.step],.61);attack=0;swingTime=.27
-  q.age=0;q.center=[.5,.34,.68,.48][q.step]
+  q.age=0;if(q.id!==9)q.center=[.5,.34,.68,.48][q.step]
   if(q.step<q.count){showMeter();return}
-  const i=q.id;endTask();if(i===11)state.fish++;if(i===9){state.fish--;state.meals++;state.hp=100}
+  finishTask()
+ }
+ function finishTask(){
+  const i=task.id;endTask();if(i===11)state.fish++;if(i===9){state.fish--;state.meals++;state.hp=100}
   hint(['演奏完成','精钢强化 · 攻击提升','烤鱼完成 · 生命已回满','披肩完成 · 移速提升','鲜鱼 +1'][i-7])
   spark(p.clone().add(vec(0,1,0)));award(i-5)
  }
  function interact(){
-  if(task){confirm();return}
+  if(task){confirm(0);return}
   if(!near){action();return}
   if(near.job===12){ring();return}
   if(near.job===13){
@@ -281,7 +329,7 @@ async function ready(){
   let z=Number(!!(keys.KeyS||keys.ArrowDown))-Number(!!(keys.KeyW||keys.ArrowUp))+stick.y
   direction.set(Math.cos(yaw)*x-Math.sin(yaw)*z,0,Math.sin(yaw)*x+Math.cos(yaw)*z).clampLength(0,1)
   if(task&&direction.length()>.29){endTask();hint('已停下',.74)}
-  if(task){task.age+=dt;showMeter()}
+  if(task){task.age+=dt;showMeter(dt)}
   attack=Math.min(1,attack+dt/swingTime);roll=Math.min(1,roll+dt/.285)
   cd-=dt;chain-=dt;immune-=dt;hit=Math.max(0,hit-dt*3.38);dashTimer-=dt
   if(hold&&!task&&job<6)action()
@@ -346,7 +394,7 @@ async function ready(){
   }
  }
  function cameraUpdate(){
-  const aim=p.clone().add(vec(0,1.24,0))
+  const aim=p.clone().add(vec(0,1.16,0))
   const offset=vec(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(range)
   const dist=map.cameraDistance(aim,offset),right=vec(Math.cos(yaw),0,Math.sin(yaw))
   const side=Math.min(focus,innerWidth/innerHeight*.3)*Math.min(1,dist/2)
@@ -388,12 +436,17 @@ async function ready(){
   }else crown.textContent='收集钟印　›'
  }
  function qualityMode(){
+  const staticLight=quality==='low'||(mobile&&quality!=='high')
+  renderer.shadowMap.autoUpdate=!staticLight;renderer.shadowMap.needsUpdate=true
+  model.scene.traverse(o=>{if(o.isMesh)o.castShadow=!staticLight})
+  baddies.forEach(e=>e.body.traverse(o=>{if(o.isMesh&&o.geometry.type==='SphereGeometry')o.castShadow=!staticLight}))
+
   scale=quality==='high'?Math.min(1.75,devicePixelRatio):quality==='low'?.78:Math.min(1.32,devicePixelRatio)
   resize()
  }
  function resize(){
   const w=innerWidth,h=innerHeight
-  camera.aspect=w/h;camera.fov=camera.aspect<1?64:54;camera.updateProjectionMatrix()
+  camera.aspect=w/h;camera.fov=camera.aspect<1?64:58;camera.updateProjectionMatrix()
   renderer.setPixelRatio(Math.min(scale,Math.sqrt(2800000/(w*h))))
   renderer.setSize(w,h)
  }
@@ -411,7 +464,7 @@ async function ready(){
    if(bad>=20&&scale>.72){scale=Math.max(.72,scale-.19);resize();bad=0}
    if(good>240&&scale<Math.min(devicePixelRatio,1.3)){scale+=.08;resize();good=0}
   }
-  player(dt);mobs(dt);cameraUpdate();markers()
+  player(dt);mobs(dt);gear();cameraUpdate();markers()
   renderer.render(scene,camera)
  }
  const canvas=renderer.domElement
@@ -437,7 +490,7 @@ async function ready(){
  pad.onpointermove=e=>{if(e.pointerId===stickId)setStick(e)}
  pad.onlostpointercapture=()=>{stickId=null;stick={x:0,y:0};$('#knob').style.transform=''}
  $('#act').onpointerdown=e=>{e.preventDefault();$('#act').setPointerCapture(e.pointerId);hold=job<6&&!task;action()}
- $('#act').onlostpointercapture=()=>{hold=false}
+ $('#act').onlostpointercapture=()=>{hold=false;reeling=false}
  $('#dodge').onpointerdown=dodge
  $('#prompt').onclick=interact;$('#hero').onclick=careers;$('#quest').onclick=journal;$('#pause').onclick=pause;$('#close').onclick=resume
  $('#modal').onclick=e=>{if(e.target===$('#modal'))resume()}
@@ -455,14 +508,14 @@ async function ready(){
   else if(e.code==='KeyC')careers()
   else if(e.code==='KeyM')journal()
  })
- window.addEventListener('keyup',e=>{delete keys[e.code];if(e.code==='KeyJ')hold=false})
+ window.addEventListener('keyup',e=>{delete keys[e.code];if(e.code==='KeyJ')hold=false;if(['KeyJ','KeyE'].includes(e.code))reeling=false})
  window.addEventListener('blur',clearInput)
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing&&!paused)pause()})
  function start(){
   if(!audio)try{audio=new AudioContext()}catch{}
   audio?.resume().catch(()=>{});playing=true;$('#cover').hidden=true;$('#hud').hidden=false;last=performance.now()
   if(!started){
-   hint(mobile?'左下摇杆移动 · 右侧拖动视角':'WASD 移动 · 按住左键转视角 · C 换职',3.8)
+   if(mobile)hint('左下摇杆移动 · 右侧拖动视角',3.4)
    started=true;chime()
   }
  }
