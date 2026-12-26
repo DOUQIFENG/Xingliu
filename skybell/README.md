@@ -2,7 +2,7 @@
 
 ## 晨钟试炼 0.2 · 晴昼
 
-[下载离线版](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/Skybell-Walk.zip) · [下载完整 Blender 场景](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/studio/Skybell-Town.blend) · [游戏操作与构建](walk/README.md) · [账号交接](HANDOFF.md)
+**[直接在线试玩](https://skybell-play.robert-brown-2014.chatgpt.site)** · [下载离线版](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/Skybell-Walk.zip) · [下载完整 Blender 场景](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/studio/Skybell-Town.blend) · [游戏操作与构建](walk/README.md) · [账号交接](HANDOFF.md)
 
 解压后用支持 WebGL 2 的浏览器打开 Skybell-Walk.html。点「查看旅人」可旋转角色、切换近景与全身、查看跑动和 12 种职业装备。进入小镇后点右上角「旅人」也能打开。当前版本是单人可玩街区，一位旅人可以切换职业，完成七项试炼中的任意三项后可过桥敲钟。远山与悬岛为背景，双职业联动仍是设计资料。
 
@@ -11,6 +11,8 @@
 保留最初选定的 A 晴昼方向。上图来自整合工程，与游戏共用角色网格。标题页使用原画。浏览器与 Blender 的镜头、光照和景深有差异。继续开发请使用 `skybell-art` 分支下的 `skybell/`。
 
 ## 0.2 开发记录
+
+- 31 · 已公开部署网页试玩。标题图、游戏代码、纹理和 GLB 分开加载，构建方法见 [web.cjs](walk/web.cjs)。正在增加无 WebGL 2 浏览器的兼容显示。
 
 - 30 · 离线包已更新并解压校验。Chromium 模拟触控验证了横竖屏、角色旋转、切换全身、跑动、取消、确认换职和摇杆移动。自动测试通过 12 个职业、七项试炼、地点连通、敲钟和读档。尚未进行安卓真机性能测试。
 - 29 · 新增游戏内角色查看和跑动预览。补齐鸢盾、七弦琴、钓竿等职业装备细节，同步整合场景。
