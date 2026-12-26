@@ -8,6 +8,8 @@
 
 - 26 · 保持晴昼原画的短发、橙色围巾和海军蓝披肩。重建人物造型、服饰、绑定过渡和动作，再统一替换游戏及 Blender 工程并执行回归测试。可玩包在整合验证后更新。
 
+- 27 · [角色建模源文件](walk/avatar.py) 已完成重制。Blender 4.3.2 生成 39,084 个顶点和 24 根骨骼，增加眼睑、两侧鬓发及后发控制。已分别检查正面、侧面和背面。正在同步实时材质和动画。旧试玩包暂时保留。
+
 ## Blender 资产
 
 [场景、时间轴和装备切换说明](walk/studio/README.md) · [下载完整工程](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/studio/Skybell-Town.blend)
