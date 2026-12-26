@@ -27,7 +27,7 @@ async function ready(){
  const fresh=()=>({badges:[],herbs:[],job:0,won:false,kills:0,fish:0,meals:0,hp:100,muted:false,invert:false})
  let state={...fresh(),...read()},storage=true
  function save(){try{localStorage.setItem(dataKey,JSON.stringify(state))}catch{storage=false}}
- let t=0,yaw=0,pitch=.069,range=3.43,focus=.52,job=state.job,playing=false,started=false
+ let t=0,yaw=0,pitch=.069,range=3.16,focus=.52,job=state.job,playing=false,started=false
  let keys={},stick={x:0,y:0},viewId=null,stickId=null,dx=0,dy=0,paused=false,hold=false,task=null
  const pointer=vec(),velocity=vec(),dash=vec(),direction=vec()
  const clamp=T.MathUtils.clamp, PI=Math.PI
@@ -118,7 +118,7 @@ async function ready(){
   save();hud()
  }
  function hud(){
-  av.medal.visible=state.won;$('#stars').textContent=state.won?'已敲响':Math.min(3,state.badges.length)+' / 3'
+  $('#inspect').hidden=!!task;av.medal.visible=state.won;$('#stars').textContent=state.won?'已敲响':Math.min(3,state.badges.length)+' / 3'
   $('#fill').style.width=state.hp+'%'
   $('#job').textContent=roster[job].name
   $('#act span').textContent=task?({11:'收线',10:'右针',9:'翻面',8:'落锤',7:'拨弦'}[task.id]):skill[job]
@@ -173,7 +173,7 @@ async function ready(){
   $('#mute').onclick=()=>{state.muted=!state.muted;save();pause()}
   $('#flip').onclick=()=>{state.invert=!state.invert;save();pause()}
   $('#quality').onclick=()=>{quality={auto:'low',low:'high',high:'auto'}[quality];qualityMode();pause()}
-  $('#home').onclick=()=>{if(task)endTask();p.set(-1.55,0,7.5);yaw=0;pitch=.069;hero.rotation.y=PI;range=3.43;resume()}
+  $('#home').onclick=()=>{if(task)endTask();p.set(-1.55,0,7.5);yaw=0;pitch=.069;hero.rotation.y=PI;range=3.16;resume()}
   $('#continue').onclick=resume
   $('#menu').onclick=()=>{save();if(task)endTask();resume();playing=false;$('#cover').hidden=false;$('#hud').hidden=true;$('#enter').textContent='继续旅程'}
  }
@@ -451,9 +451,79 @@ async function ready(){
   renderer.setSize(w,h)
  }
  window.addEventListener('resize',resize);qualityMode()
+ // A reversible portrait view of the same skinned mesh at the square.
+ // Freeze the adventure and restore the transform and equipment on cancel.
+ let look=null
+ const narrow=()=>matchMedia('(orientation:portrait),(max-width:600px) and (min-height:480px)').matches
+ function portraitSelect(delta){
+  look.role=(look.role+delta+roster.length)%roster.length
+  av.equip(look.role)
+  const {name,tag,gear}=roster[look.role]
+  $('#roleLabel').textContent=name
+  $('#roleNo').textContent='TRAVELER   '+String(look.role+1).padStart(2,'0')+' / 12'
+  $('#gearLabel').textContent=gear.split('与')[0]+'　·　'+tag
+  $('#takeJob').textContent=playing?(job===look.role?'继续旅程':'换为'+name):'以'+name+'出发'
+ }
+ function setZoom(near){
+  look.close=near
+  $('#closeUp').setAttribute('aria-pressed',String(near))
+  $('#fullBody').setAttribute('aria-pressed',String(!near))
+ }
+ function openPortrait(){
+  if(look||paused||task)return
+  clearInput()
+  look={pose:av.pose.save(),role:job,time:0,spin:-.19,stride:false,close:true,amount:1,pos:p.clone(),angle:hero.rotation.y,visible:hero.visible,hidden:[]}
+  for(const o of [pet.o,hoop,...baddies.map(e=>e.o),...fx.map(e=>e.o)])if(o.visible){look.hidden.push(o);o.visible=false}
+  hero.visible=true;p.set(-1.55,0,7.5)
+  $('#cover').hidden=true;$('#hud').hidden=true;$('#portrait').hidden=false
+  $('#motion').setAttribute('aria-pressed','false')
+  portraitSelect(0);setZoom(true)
+  last=performance.now()
+  renderPortrait(0)
+ }
+ function closePortrait(choose){
+  const targetJob=look.role
+  for(const o of look.hidden)o.visible=true
+  p.copy(look.pos);hero.rotation.y=look.angle;hero.visible=look.visible
+  av.pose.restore(look.pose);look=null;clearInput();av.equip(job)
+  if(choose&&targetJob!==job)equip(targetJob)
+  $('#portrait').hidden=true;$('#cover').hidden=playing;$('#hud').hidden=!playing
+  resize();last=performance.now()
+  if(!playing&&choose)start()
+  if(playing){av.pose(0,t,0,attack,roll,0,combo,hit);cameraUpdate();markers()}
+ }
+ function renderPortrait(dt){
+  look.time+=dt
+  look.amount+=((look.close?1:0)-look.amount)*(1-Math.exp(-dt*10))
+  const z=look.amount,vertical=narrow(),angle=.267
+  const height=vertical?.705+z*.583:.891+z*.539
+  const d=4.13-2.445*z
+  const offset=vertical?0:Math.min(.76,innerWidth/innerHeight*.303)*(1-.74*z)
+  const aim=p.clone().add(vec(offset*Math.cos(angle),height,-offset*Math.sin(angle)))
+  camera.position.copy(aim).add(vec(Math.sin(angle)*d,.073-.31*z,Math.cos(angle)*d))
+  camera.fov=vertical?T.MathUtils.lerp(innerHeight<715?40:37.7,Math.max(35,Math.min(51,18.8/camera.aspect)),z):28-1.5*z
+  camera.updateProjectionMatrix();camera.lookAt(aim);camera.updateMatrixWorld()
+  hero.rotation.y=look.spin+angle
+  av.pose(dt,look.time,look.stride?4.25:0,1,1,0,0,0)
+  map.animate(t+look.time,camera)
+  renderer.render(scene,camera)
+ }
+ $('#inspect').onclick=$('#gallery').onclick=openPortrait
+ $('#back').onclick=()=>closePortrait(false)
+ $('#previous').onclick=()=>portraitSelect(-1)
+ $('#next').onclick=()=>portraitSelect(1)
+ $('#closeUp').onclick=()=>setZoom(true)
+ $('#fullBody').onclick=()=>setZoom(false)
+ $('#motion').onclick=()=>{
+  look.stride=!look.stride
+  if(look.stride)setZoom(false)
+  $('#motion').setAttribute('aria-pressed',String(look.stride))
+ }
+ $('#takeJob').onclick=()=>closePortrait(true)
  function frame(now){
   requestAnimationFrame(frame)
   const elapsed=(now-last)/1000;last=now
+  if(look){renderPortrait(clamp(elapsed,0,.16));return}
   if(!playing||paused)return
   let dt=clamp(elapsed,0,.12)
   t+=dt
@@ -469,14 +539,15 @@ async function ready(){
  }
  const canvas=renderer.domElement
  canvas.style.touchAction='none'
- canvas.addEventListener('pointerdown',e=>{if(!playing||paused||viewId!=null)return;viewId=e.pointerId;dx=e.clientX;dy=e.clientY;canvas.setPointerCapture(viewId)})
+ canvas.addEventListener('pointerdown',e=>{if((!playing&&!look)||paused||viewId!=null)return;viewId=e.pointerId;dx=e.clientX;dy=e.clientY;canvas.setPointerCapture(viewId)})
  canvas.addEventListener('pointermove',e=>{
    if(viewId!==e.pointerId)return
+   if(look){look.spin+=(e.clientX-dx)*.009;dx=e.clientX;return}
    yaw+=(e.clientX-dx)*.0053*(state.invert?-1:1);pitch=clamp(pitch+(e.clientY-dy)*.004,-.38,.86)
    dx=e.clientX;dy=e.clientY
  })
  canvas.onlostpointercapture=e=>{if(viewId===e.pointerId)viewId=null}
- canvas.onwheel=e=>{range=clamp(range+e.deltaY*.004,1.72,6.6)}
+ canvas.onwheel=e=>{if(look){setZoom(e.deltaY<0);return}range=clamp(range+e.deltaY*.004,1.72,6.6)}
  const pad=$('#stick')
  function setStick(e){
   const r=pad.getBoundingClientRect()
@@ -495,6 +566,15 @@ async function ready(){
  $('#prompt').onclick=interact;$('#hero').onclick=careers;$('#quest').onclick=journal;$('#pause').onclick=pause;$('#close').onclick=resume
  $('#modal').onclick=e=>{if(e.target===$('#modal'))resume()}
  window.addEventListener('keydown',e=>{
+  if(look){
+   if(e.repeat)return
+   if(e.code==='Escape')closePortrait(false)
+   else if(e.code==='ArrowRight')portraitSelect(1)
+   else if(e.code==='ArrowLeft')portraitSelect(-1)
+   else if(e.code==='Enter'){e.preventDefault();closePortrait(true)}
+   else if(e.code==='Space'){e.preventDefault();$('#motion').click()}
+   return
+  }
   if(!playing){if(e.code==='Enter'&&!$('#enter').disabled)$('#enter').click();return}
   if(e.ctrlKey||e.metaKey||e.altKey)return
   if(e.code==='Escape'&&!e.repeat){paused?resume():pause();return}
@@ -506,11 +586,12 @@ async function ready(){
   else if(e.code==='KeyE')interact()
   else if(e.code==='Space')dodge()
   else if(e.code==='KeyC')careers()
+  else if(e.code==='KeyP')openPortrait()
   else if(e.code==='KeyM')journal()
  })
  window.addEventListener('keyup',e=>{delete keys[e.code];if(e.code==='KeyJ')hold=false;if(['KeyJ','KeyE'].includes(e.code))reeling=false})
  window.addEventListener('blur',clearInput)
- document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing&&!paused)pause()})
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&!look&&playing&&!paused)pause()})
  function start(){
   if(!audio)try{audio=new AudioContext()}catch{}
   audio?.resume().catch(()=>{});playing=true;$('#cover').hidden=true;$('#hud').hidden=false;last=performance.now()
@@ -522,7 +603,7 @@ async function ready(){
  $('#enter').onclick=start
  av.pose(0,0,0,1,1,0,0,0);cameraUpdate();markers()
  renderer.render(scene,camera)
- $('#enter').disabled=false;$('#enter').textContent=read()?'继续旅程':'进入钟湾镇'
+ $('#gallery').disabled=false;$('#enter').disabled=false;$('#enter').textContent=read()?'继续旅程':'进入钟湾镇'
  // TEST_HOOK
  requestAnimationFrame(frame)
 }

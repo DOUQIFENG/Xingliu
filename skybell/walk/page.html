@@ -98,17 +98,45 @@ article p{font-size:14px;line-height:1.75;color:#c5dce5;margin:8px 0 15px;white-
 #challenge #progress{height:5px;width:100%;background:#32566a;border-radius:4px}
 #challenge #progress span{background:#78e6d3;height:5px;border-radius:4px;display:block}
 @media (max-height:500px){#meter{top:49%;width:305px}#msg{top:24%;font-size:12px;max-width:50%}}
+#gallery{display:flex;margin:0 auto 15px;border-color:#f6db9d80;background:#0a1c31a6;font-size:14px;letter-spacing:.12em;min-height:39px}
+#inspect{margin-right:6px;padding:5px 12px;min-height:42px}
+#portrait{position:fixed;inset:0;pointer-events:none;z-index:14;--g:max(18px,env(safe-area-inset-left));background:linear-gradient(90deg,#03182e1a,transparent 25%,transparent 62%,#021624a6),linear-gradient(0deg,#0c223759,transparent 18%)}
+#portrait button{pointer-events:auto;backdrop-filter:blur(12px);border:1px solid #ffe6b57a}
+#portrait button:not(.primary){background:#091f33ac}
+#back{position:absolute;left:var(--g);top:max(14px,env(safe-area-inset-top));font-weight:500}
+#focusButtons{position:absolute;left:var(--g);bottom:max(18px,env(safe-area-inset-bottom));display:flex;gap:6px}
+#portrait button[aria-pressed="true"]{color:#182738;background:var(--gold);border-color:#fff4d1}
+#portrait .jobDetails{position:absolute;right:max(4vw,env(safe-area-inset-right));top:52%;transform:translateY(-50%);width:min(31vw,310px);text-align:center;color:#fffaf0;text-shadow:0 1px 9px #082139}
+#portrait .jobDetails small{color:#ffe6b0;font-size:13px}
+#portrait .jobRow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}
+#portrait .jobRow button{font:26px/1 Georgia,serif;width:42px;min-width:42px;height:42px;border-radius:50%;color:var(--gold)}
+#portrait h2{font-size:clamp(20px,3.3vw,41px);letter-spacing:.06em;font-weight:600}
+#gearLabel{display:block;letter-spacing:.11em;font-size:15px}
+#takeJob{font-size:15px;min-width:158px;margin:25px auto 0}
+#lookTip{font-size:13px;color:#fff6d9;margin:15px 0;letter-spacing:.04em}
+@media(max-height:500px){#gallery{margin-bottom:8px;min-height:34px;font-size:13px}#title #enter{margin-top:14px;margin-bottom:7px;min-height:41px}#portrait .jobDetails{top:53%;width:32vw}#takeJob{margin-top:17px}#lookTip{margin:10px 0}#portrait .jobRow{margin:8px 0}#focusButtons button{padding:6px 10px;font-size:13px}}
+@media(orientation:portrait),(max-width:600px) and (min-height:480px){
+ #portrait{background:linear-gradient(0deg,#051626e8 0%,#10223695 22%,transparent 42%)}
+ #portrait .jobDetails{width:min(82vw,330px);top:auto;right:50%;bottom:max(19px,env(safe-area-inset-bottom));transform:translateX(50%)}
+ #portrait .jobDetails small{display:none}#portrait .jobRow{margin:0 auto 3px;max-width:260px}
+ #portrait h2{font-size:27px}#takeJob{margin:12px 0 0;min-height:43px}#lookTip{margin:8px 0 0;font-size:12px}
+ #focusButtons{right:max(14px,env(safe-area-inset-right));left:auto;top:max(14px,env(safe-area-inset-top));bottom:auto}
+ #focusButtons button,#back{font-size:14px;padding:6px 11px}
+}
+@media(min-aspect-ratio:19/10){#cover{background-position:37% 13%}}
+@media(max-height:460px) and (max-width:650px){#portrait .jobDetails{right:2vw;width:32vw}#portrait .jobRow button{min-width:36px;width:36px;height:36px}#portrait .jobRow h2{font-size:16px}#portrait .jobRow{gap:2px}#portrait .jobDetails small{font-size:11px}}
 </style></head><body>
 <div id="cover">
  <div id="title"><small>S K Y B E L L</small><h1>钟湾镇</h1><h2>晨钟试炼</h2>
  <button class="primary" id="enter" disabled>正在准备小镇…</button>
+ <button id="gallery" disabled>查看旅人</button>
  <p id="intro">任选三项试炼，去湖心敲响晨钟</p></div>
- <div id="ver">晴昼　·　3D 试玩版 0.1</div>
+ <div id="ver">晴昼　·　3D 试玩版 0.2</div>
 </div>
 <div id="hud" hidden>
  <div id="top"><div><button id="hero"><span><b id="job">剑士</b><em>换职　›</em></span><div id="health"><i id="fill"></i></div></button>
  <button id="quest"><span>晨钟试炼<strong id="stars"></strong></span><span id="goal"></span></button></div>
- <button id="pause" aria-label="暂停与设置">Ⅱ</button></div>
+ <div><button id="inspect">旅人</button><button id="pause" aria-label="暂停与设置">Ⅱ</button></div></div>
  <div id="target" hidden><span></span><i>◆</i></div>
  <div id="msg"></div>
  <div id="stick"><div id="knob"></div></div>
@@ -118,5 +146,16 @@ article p{font-size:14px;line-height:1.75;color:#c5dce5;margin:8px 0 15px;white-
  <div id="hint">WASD 移动　拖动视角　J 行动　空格闪避　E 互动　C 换职</div>
 </div>
 <div id="modal" hidden><article><header><h2 id="title2"></h2><button id="close" aria-label="关闭">×</button></header><div id="panel"></div></article></div>
+<div id="portrait" hidden>
+ <button id="back">‹　返回</button>
+ <div id="focusButtons"><button id="closeUp">近景</button><button id="fullBody">全身</button><button id="motion">跑动</button></div>
+ <section class="jobDetails">
+  <small id="roleNo"></small>
+  <div class="jobRow"><button id="previous" aria-label="上一职业">‹</button><h2 id="roleLabel"></h2><button id="next" aria-label="下一职业">›</button></div>
+  <span id="gearLabel"></span>
+  <button class="primary" id="takeJob">选用职业</button>
+  <p id="lookTip">左右拖动，转动旅人</p>
+ </section>
+</div>
 <!--GAME-->
 </body></html>

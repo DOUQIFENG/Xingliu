@@ -12,6 +12,8 @@
 
 - 28 · 完成 24 骨骼角色和整合场景。增加闭眼线条和眨眼动画后，网格为 39,240 个顶点。已在独立目录用 Blender 重新验证 144 帧时间轴、骨骼权重、8 张内嵌贴图与握剑挂点。后续更新离线包和游戏内查看功能。
 
+- 29 · 新增可旋转的游戏内角色查看和跑动预览。补齐鸢盾、七弦琴、钓竿等职业装备的细节，同步整合场景。已通过骨骼、职业切换、全部试炼和存档回归测试，正在复核手机横竖屏与离线包。
+
 ## 早期 Blender 交付记录
 
 [场景、时间轴和装备切换说明](walk/studio/README.md) · [下载完整工程](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/studio/Skybell-Town.blend)

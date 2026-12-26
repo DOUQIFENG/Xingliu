@@ -69,40 +69,107 @@ export function actor(root,model){
  bar(sword,gem,[0,.016,.201],[0,.01,.986],.003,.001)
  for(const i of [-1,1])bar(sword,gold,[.033*i,.008,.182],[.008*i,.017,.312],.009,.001,5)
  const shield=group(b,.032,.156,.088)
- const plate=bar(shield,dark,[0,0,0],[.115,0,0],.362,.35,10)
- bar(shield,gold,[.11,0,0],[.135,0,0],.368,.362,10);bar(shield,blue,[.136,0,0],[.15,0,0],.327,.324,10)
- ball(shield,gold,.159,0,0,.03,.244,.058);ball(shield,gold,.173,0,0,.024,.055,.232)
- const lance=group(a,0,-.026,0)
- bar(lance,leather,[0,0,-.82],[0,0,1.43],.026)
- bar(lance,metal,[0,0,1.41],[0,0,1.85],.085,.001,5)
- bar(lance,gold,[0,0,1.35],[0,0,1.43],.045)
- for(let i=0;i<5;i++)bar(lance,mat(0xd9321f),[0,0,1.36],[(i-2)*.048,-.15,.98+.025*i],.042,.004)
- const fists=[a,b].map(g=>{const q=group(g);ball(q,gold,0,-.021,0,.086,.099,.086);bar(q,dark,[0,.03,0],[0,.107,0],.079,.082);return q})
- const bow=group(b)
- for(let s of [-1,1]){
-  const p=[[0,0,0],[0,s*.24,.031],[0,s*.47,-.031],[0,s*.64,-.164],[0,s*.73,-.151]]
-  for(let i=1;i<p.length;i++)bar(bow,i===4?gold:leather,p[i-1],p[i],.024,.02)
-  bar(bow,white,p.at(-1),[0,0,-.24],.003)
+ // Bevelled kite shield built from nested plates, with a raised compass.
+ const shape=[[0,.345],[-.16,.29],[-.291,.27],[-.273,.051],[-.212,-.173],[0,-.424],[.212,-.173],[.273,.051],[.291,.27],[.16,.29]]
+ function plate(m,scale,x,depth){
+  const path=new T.Shape(shape.map(([z,y])=>new T.Vector2(-z*scale,y*scale)))
+  const geo=new T.ExtrudeGeometry(path,{depth,bevelSegments:2,bevelSize:.007,bevelThickness:.006})
+  geo.rotateY(pi*.5);mesh(shield,geo,m,x,0,0)
  }
- const flute=group(a);bar(flute,white,[0,-.04,-.15],[0,-.04,.22],.024)
- for(let i=0;i<4;i++)ball(flute,gold,0,-.019,i*.033,.008)
- const flask=group(a);ball(flask,mat(0x60efad),0,-.06,.091,.087);bar(flask,gold,[0,0,.091],[0,.067,.091],.036)
- const harp=group(b,0,.03,.07)
- for(let s of [-1,1])bar(harp,gold,[0,0,0],[s*.156,.39,0],.033)
- bar(harp,gold,[-.168,.35,0],[.168,.35,0],.026)
- for(let j=-2;j<=2;j++)bar(harp,white,[j*.042,.07+.028*Math.abs(j),0],[j*.042,.35,0],.004)
- const hammer=group(a);bar(hammer,leather,[0,0,-.13],[0,0,.43],.025);box(hammer,dark,0,0,.39,.175,.29,.174)
- for(let j of [-1,1])box(hammer,metal,0,j*.154,.39,.19,.053,.19)
- const pan=group(a);bar(pan,leather,[0,0,-.06],[0,0,.309],.029)
- bar(pan,dark,[0,0,.43],[0,.06,.43],.174,.208,24)
- for(let i=0;i<8;i++)ball(pan,i%2?gold:mat(0xff7442),Math.sin(i)*.102,.077,.43+Math.cos(i)*.1,.042)
- const cut=group(a)
+ bar(shield,leather,[0,-.20,-.051],[0,.054,-.051],.018)
+ plate(dark,1,.057,.032);plate(gold,.996,.092,.012)
+ plate(blue,.917,.108,.011);plate(dark,.823,.122,.006)
+ for(const [z,y] of shape)ball(shield,gold,.125,y*.86,z*.86,.012)
+ const edge=mesh(shield,new T.TorusGeometry(.133,.011,6,28),gold,.143,.047,0);edge.rotation.y=pi*.5
+ for(let i=0;i<8;i++){
+  const x=tau*i/8,reach=i%2?.113:i===4?.349:i===0?.26:.21
+  bar(shield,i%2?metal:gold,[.139,.047,0],[.145,.047+reach*Math.cos(x),reach*Math.sin(x)],i%2?.028:.045,.002,4)
+ }
+ ball(shield,gold,.173,.047,0,.033,.067,.067);ball(shield,gem,.195,.047,0,.022,.047,.047)
+ const lance=group(a,0,-.04,0)
+ bar(lance,leather,[0,0,-.82],[0,0,1.43],.021)
+ bar(lance,dark,[0,0,-.19],[0,0,.23],.022)
+ for(let z of [-.82,-.69,-.19,.195,.83,1.17,1.29])bar(lance,gold,[0,0,z],[0,0,z+.024],.025)
+ bar(lance,metal,[0,0,1.415],[0,0,1.545],.024,.066,4)
+ bar(lance,metal,[0,0,1.54],[0,0,1.85],.066,.001,4)
+ bar(lance,gold,[0,0,1.35],[0,0,1.43],.037)
+ bar(lance,blue,[0,.041,1.48],[0,.018,1.75],.014,.001,4)
+ for(let s of [-1,1])bar(lance,gold,[.018*s,0,1.398],[.09*s,0,1.518],.023,.002,5)
+ const tassel=mat(0xb8301d)
+ for(let i=0;i<5;i++)bar(lance,tassel,[0,0,1.36],[(i-2)*.036,-.15,.98+.025*i],.028,.003)
+ const fists=[a,b].map(g=>{
+  const q=group(g)
+  ball(q,leather,0,-.021,0,.073,.082,.072);bar(q,dark,[0,.013,0],[0,.125,0],.059,.065)
+  for(const h of [.015,.09,.12])bar(q,gold,[0,h,0],[0,h+.014,0],.066,.066)
+  for(let i=-1;i<=1;i++)ball(q,gold,.035*i,-.044,.048-.006*i*i,.022,.05,.026)
+  for(let i of [-1,1])ball(q,gem,.063*i,.061,0,.008,.022,.022)
+  return q
+ })
+ const bow=group(b,0,-.035,0)
+ for(let s of [-1,1]){
+  const p=[[0,0,0],[0,s*.14,.017],[0,s*.265,.029],[0,s*.47,-.031],[0,s*.64,-.164],[0,s*.73,-.151]]
+  for(let i=1;i<p.length;i++)bar(bow,[null,dark,gold,leather,white,gold][i],p[i-1],p[i],i===2?.034:.021,i===5?.008:.019)
+  bar(bow,gold,p[1],[0,s*.302,.101],.026,.002,5)
+  ball(bow,gem,0,s*.174,.052,.016)
+  bar(bow,white,p.at(-1),[0,0,-.24],.002)
+ }
+ const flute=group(a);bar(flute,white,[0,-.04,-.15],[0,-.04,.22],.017,.024)
+ for(let i=0;i<5;i++)ball(flute,dark,0,-.019,.056+i*.032,.006)
+ for(const z of [-.15,-.112,.19,.217])bar(flute,gold,[0,-.04,z],[0,-.04,z+.011],.025)
+ bar(flute,gold,[0,-.04,-.12],[0,-.17,-.12],.003);ball(flute,gem,0,-.176,-.12,.013,.025,.013)
+ const flask=group(a);ball(flask,mat(0x51cd98),0,-.097,.017,.072,.084,.072)
+ bar(flask,gold,[0,-.062,.017],[0,.003,.017],.029)
+ bar(flask,leather,[0,0,.017],[0,.026,.017],.022,.026)
+ bar(flask,gold,[0,-.109,.017],[0,-.095,.017],.074)
+ ball(flask,white,-.042,-.077,.074,.009);ball(flask,gold,0,-.168,.017,.038,.016,.039)
+ const harp=group(b,0,-.034,.016)
+ for(const s of [-1,1]){
+  bar(harp,gold,[0,0,0],[s*.146,.096,0],.039,.028)
+  bar(harp,leather,[s*.146,.096,0],[s*.175,.25,0],.028,.023)
+  bar(harp,gold,[s*.175,.25,0],[s*.14,.39,0],.024,.012)
+  ball(harp,gem,s*.141,.386,0,.022)
+ }
+ bar(harp,gold,[-.163,.35,0],[.163,.35,0],.017)
+ for(let j=-3;j<=3;j++){
+  bar(harp,white,[j*.039,.011+.025*Math.abs(j),0],[j*.039,.35,0],.003)
+  ball(harp,dark,j*.039,.356,.015,.009)
+ }
+ ball(harp,gem,0,0,.031,.019)
+ const hammer=group(a,0,-.038,0)
+ bar(hammer,leather,[0,0,-.13],[0,0,.43],.023);box(hammer,dark,0,0,.39,.158,.29,.174)
+ for(let j of [-1,1]){
+  box(hammer,metal,0,j*.154,.39,.176,.045,.19)
+  box(hammer,gold,0,j*.112,.39,.166,.016,.18)
+  ball(hammer,gold,j*.079,0,.39,.013,.048,.048)
+  ball(hammer,gem,j*.089,0,.39,.009,.028,.028)
+ }
+ for(const z of [-.134,.113,.271])bar(hammer,gold,[0,0,z],[0,0,z+.022],.028)
+ const pan=group(a,0,-.039,0);bar(pan,leather,[0,0,-.06],[0,0,.309],.022)
+ bar(pan,gold,[0,0,.19],[0,0,.243],.024)
+ bar(pan,dark,[0,0,.43],[0,.059,.43],.174,.208,24)
+ bar(pan,metal,[0,.059,.43],[0,.066,.43],.211,.211,24)
+ bar(pan,dark,[0,.066,.43],[0,.067,.43],.197,.197,24)
+ const veg=mat(0x4f9b43),carrot=mat(0xff7442)
+ for(let i=0;i<10;i++)ball(pan,[carrot,gold,veg][i%3],Math.sin(i*2.4)*.119,.079,.43+Math.cos(i*2.4)*.119,.031,.021,.036)
+ ball(pan,white,0,.078,.43,.085,.021,.072);ball(pan,gold,0,.093,.43,.036,.018,.036)
+ const cut=group(a,0,-.039,0)
  for(const s of [-1,1]){
   bar(cut,metal,[s*.04,0,0],[-s*.045,0,.32],.021,.004,4)
   const q=mesh(cut,new T.TorusGeometry(.041,.01,5,15),gold,s*.046,0,0);q.rotation.x=pi/2
  }
- const rod=group(a);bar(rod,leather,[0,0,-.14],[0,0,2.05],.02,.006)
- bar(rod,gold,[0,0,1.92],[0,0,2.06],.013)
+ ball(cut,gold,0,0,.151,.019)
+ const rod=group(a,0,-.041,0)
+ bar(rod,leather,[0,0,-.14],[0,0,2.05],.018,.006)
+ bar(rod,dark,[0,0,-.132],[0,0,.234],.021)
+ for(const z of [-.14,.102,.232,.53,.92,1.23,1.52,1.81,2.031]){
+  const r=.023-Math.max(0,z)*.0068
+  bar(rod,gold,[0,0,z],[0,0,z+.025],r)
+  if(z>.51)ball(rod,metal,0,-.018,z,.007,.014,.008)
+ }
+ bar(rod,dark,[0,-.061,.16],[0,0,.16],.014)
+ bar(rod,gold,[-.028,-.062,.16],[.028,-.062,.16],.043)
+ bar(rod,blue,[-.032,-.062,.16],[.032,-.062,.16],.034)
+ bar(rod,metal,[0,-.04,.173],[0,-.02,2.052],.0016)
  const items=[[sword],[shield,sword],[lance],fists,[bow],[flute],[flask],[harp],[hammer],[pan],[cut],[rod]]
  const swish=mesh(root,new T.RingGeometry(1.05,1.21,30,1,.2,2.7),basic(0x9bfcff,{side:T.DoubleSide,transparent:true,depthWrite:false,blending:T.AdditiveBlending}),0,.94,0)
  const rim=mesh(root,new T.RingGeometry(1.21,1.236,30,1,.2,2.7),basic(0xffffff,{side:T.DoubleSide,transparent:true,depthWrite:false}),0,.94,0)
@@ -155,8 +222,8 @@ export function actor(root,model){
    bones['Grip'+c].rotation.set(-.5*(u+v),0,0)
   }
   sword.rotation.set(.68-hit*1.04,(-.44+hit*.28)+(combo===2?1:-1)*Math.sin(2*pi*progress)*.63,0)
-  lance.rotation.set(-.48*(1-hit),-.14,0);bow.rotation.x=.18+hit*.76;shield.rotation.y=-.47-hit*.36
-  rod.rotation.x=use?.13:-.32
+  lance.rotation.set(-.41*(1-hit),-.23,0);bow.rotation.x=.18+hit*.76;shield.rotation.y=-.47-hit*.36
+  rod.rotation.set(use?.13:-.19,use?0:-.235,0)
   harp.rotation.x=.82;pan.rotation.x=.23
   for(const part of [swish,rim]){
    part.visible=hit>.27&&job<=3
@@ -165,6 +232,8 @@ export function actor(root,model){
    part.material.opacity=hit*(part===swish?.53:1)
   }
  }
+ pose.save=()=>({phase,stride})
+ pose.restore=s=>{phase=s.phase;stride=s.stride}
  equip(0)
  const point=group(rod,0,0,2.06);const medal=mesh(bones.Cloth,new T.TorusGeometry(.059,.005,5,24),gold,-.018,-.179,-.111)
  return {equip,pose,bones,point,medal}

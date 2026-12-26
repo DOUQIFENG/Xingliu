@@ -5,6 +5,24 @@ const out=path.join(tmp,'test.html')
 const run=async()=>{
  const hook=`window.qa={
   get state(){return state},get task(){return task},get pos(){return p.toArray()},
+  get look(){return look?.role},get angle(){return hero.rotation.y},
+  checkRig(){
+   const b=av.bones
+   if(Object.keys(b).length!==24)throw Error('Unexpected rig size')
+   const saved=av.pose.save(),z=b.Lids.position.z
+   av.pose(0,1.04,0,1,1,0,0,0)
+   if(b.Lids.scale.y>.08||b.Lids.position.z>=z)throw Error('Blink controls')
+   av.pose(0,0,0,1,1,0,0,0)
+   if(b.Lids.scale.y<.95||Math.abs(b.Lids.position.z-z)>1e-5)throw Error('Lid rest position')
+   av.pose.restore(saved)
+  },
+  checkPortrait(){
+   renderPortrait(.16)
+   const bones=av.bones,slots=[...bones.GripL.children,...bones.GripR.children].filter(o=>o.visible)
+   if(slots.length!==([1,3].includes(look.role)?2:1))throw Error('Equipment '+look.role)
+   const head=bones.Head.getWorldPosition(vec()).project(camera)
+   if(Math.abs(head.x)>.95||Math.abs(head.y)>.91)throw Error('Bad framing')
+  },
   get job(){return job},get near(){return near?.job},get paused(){return paused},
   tick(n=1){for(let i=0;i<n;i++){t+=.025;player(.025);mobs(.025);gear();cameraUpdate();markers()}},
   walk(x,z){move(p,x-p.x,z-p.z);this.tick()},
@@ -41,7 +59,21 @@ const run=async()=>{
     }
     eq(q.task,null)
    }
+   q.checkRig()
+   el('#gallery').click();eq(q.look,0);eq(el('#portrait').hidden,false);q.checkPortrait()
+   el('#previous').click();eq(q.look,11);el('#motion').click()
+   eq(el('#fullBody').getAttribute('aria-pressed'),'true')
+   for(let i=0;i<12;i++){
+    el('#next').click();eq(q.look,i);eq(q.job,0)
+    if(i===1||i===11)q.checkPortrait()
+   }
+   key('Escape');eq(el('#cover').hidden,false);eq(q.job,0)
    el('#enter').click()
+   const saved=q.pos.join(','),angle=q.angle
+   key('KeyP');el('#next').click();el('#back').click()
+   eq(q.pos.join(','),saved);eq(q.angle,angle);eq(q.job,0)
+   el('#inspect').click();el('#next').click();el('#takeJob').click();eq(q.job,1);eq(q.look,undefined)
+   choose(0)
    const start=q.pos[2];down('KeyW');q.tick(14);up('KeyW');eq(q.pos[2]<start,true)
    key('Escape');eq(q.paused,true);key('Escape');eq(q.paused,false)
    for(let i=0;i<12;i++)choose(i)
@@ -83,7 +115,7 @@ const run=async()=>{
   const restored=await page.evaluate(()=>qa.state)
   assert.equal(restored.won,true);assert.equal(restored.badges.length,7)
   assert.deepEqual(errors,[])
-  console.log('Save/load, all careers, movement, complete challenge cycle and reachable stations passed')
+  console.log('24 bones, portrait, save/load, all careers, movement, complete challenge cycle and reachable stations passed')
  }finally{await browser.close();fs.rmSync(tmp,{recursive:true,force:true})}
 }
 run().catch(e=>{console.error(e);process.exitCode=1})
