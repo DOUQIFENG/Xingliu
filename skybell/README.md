@@ -8,6 +8,8 @@
 
 - 22 · [角色原始工程](walk/assets/Aster.blend) 已在 Blender 4.3.2 重新打开。包含 20 根骨骼的 Aster 与蒙皮网格 Traveler。正在将实际游戏街区和武器整理进同一工程。旧版 Skybell-Reference.blend 仅用于对齐构图。
 
+- 23 · [场景提取脚本](walk/studio/export.cjs) 已从运行时提取 100 组物件和 144 帧姿态。正在生成可独立打开的 Blender 场景。
+
 ## 第 3 轮 · 晨钟试炼 0.1
 
 **[下载 3D 试玩包](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/Skybell-Walk.zip)** · [操作和构建](walk/) · [接手当前版本](HANDOFF.md)
