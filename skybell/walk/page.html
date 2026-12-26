@@ -1,0 +1,105 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0d283b"><title>钟湾镇 · 晨钟试炼</title>
+<style>
+:root{--ivory:#fff6df;--gold:#ffdd9d;--line:#f9eac43b;--dark:#0c2638ea;--blue:#96ece3;font-family:system-ui,"Noto Sans CJK SC",sans-serif;color:var(--ivory);background:#102c40}
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+body{margin:0;overflow:hidden;touch-action:none;font-size:15px}
+canvas,#cover,#hud,#modal{width:100%;height:100%;position:fixed;inset:0}
+canvas{display:block}
+button{font:inherit;color:inherit;background:#132d40cc;border:1px solid var(--line);cursor:pointer;touch-action:manipulation;min-height:42px;border-radius:9px;padding:7px 14px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+button:hover{border-color:var(--gold);color:var(--gold)}button:active{transform:scale(.96)}
+button:disabled{opacity:.75}
+[hidden]{display:none!important}
+#cover{z-index:15;display:flex;align-items:center;justify-content:flex-end;background-size:cover;background-position:37% 50%}
+#cover:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 26%,#05152622 40%,#0c273cf2 100%),linear-gradient(0deg,#071c2c70,transparent 32%)}
+#title{position:relative;text-align:center;width:50%;padding:12px 5vw}
+h1,h2,p{margin:0}h1,h2,.serif{font-family:"Noto Serif CJK SC",STSong,serif}h1{font-size:clamp(46px,6.3vw,102px);line-height:1.4;letter-spacing:.11em;text-indent:.11em;text-shadow:0 5px 24px #042134}
+#title small,small{color:var(--gold);letter-spacing:.23em;font:13px Georgia,serif;letter-spacing:.27em}
+#title h2{letter-spacing:.45em;text-indent:.45em;font-weight:500;font-size:clamp(17px,1.5vw,24px);color:#fff7e6}
+#title h2::before,#title h2::after{content:"";display:inline-block;margin:0 15px 5px 9px;width:clamp(18px,4vw,66px);height:1px;background:var(--gold)}
+.primary{min-height:48px;border-radius:7px;border:1px solid #ffe0a2;color:#152e40;background:linear-gradient(115deg,#ffe9ba,#efc784);font-weight:650;letter-spacing:.14em;box-shadow:0 5px 24px #0c182a36}
+.primary:hover{color:#0c2638;filter:brightness(1.08)}
+#enter{width:min(264px,90%);margin:clamp(20px,5.5vh,76px) 0 14px;font-size:18px}
+#intro{font-size:14px;text-shadow:0 1px 6px #000;line-height:1.65}
+#ver{position:absolute;bottom:16px;right:20px;font-size:11px;letter-spacing:.15em;color:#ffeabd}
+#hud{pointer-events:none}
+#hud button,#stick{pointer-events:auto}
+#top{position:absolute;top:max(12px,env(safe-area-inset-top));left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));display:flex;align-items:start;justify-content:space-between;gap:8px}
+#top button,#deck button{box-shadow:0 2px 12px #08142130;backdrop-filter:blur(7px)}
+#hero{width:162px;background:var(--dark);display:block;padding:8px 13px;text-align:left}
+#hero span,#quest span{display:flex;justify-content:space-between;align-items:center}
+#hero em{color:var(--gold);font:12px system-ui}
+#health{display:block;background:#45515c;height:5px;margin-top:6px;border-radius:12px}
+#fill{display:block;height:100%;background:linear-gradient(90deg,#60d7cd,#b6f48b);border-radius:12px;transition:width .2s}
+#quest{font-size:13px;margin-top:6px;padding:7px 12px;display:block;background:#0c1b2ac7;min-height:37px;width:100%}
+#quest strong{color:var(--gold);margin-left:10px}
+#goal{margin-top:4px;font-size:12px;font-weight:500;color:var(--blue)}
+#pause,#close{font-size:19px;width:44px;font-weight:bold;padding:0}
+#msg{position:absolute;top:19%;left:50%;transform:translateX(-50%);max-width:85%;width:max-content;background:#0a2135e8;padding:9px 22px;border-radius:18px;text-align:center;opacity:0;transition:opacity .12s;font-size:14px;color:var(--ivory)}
+#target{position:absolute;transform:translate(-50%,-100%);font-size:12px;color:white;font-weight:500;white-space:nowrap;text-align:center;text-shadow:0 2px 4px #000}
+#target span{background:#092735d6;display:block;padding:4px 11px;border:1px solid #ffdd9e80;border-radius:20px}
+#target i{display:block;font-style:normal;color:#ffdf80;font-size:23px;line-height:1.2}
+#stick{position:absolute;bottom:max(23px,env(safe-area-inset-bottom));left:max(28px,env(safe-area-inset-left));width:122px;height:122px;border-radius:50%;background:#0a263941;border:1.5px solid #fffbdfac;box-shadow:inset 0 0 18px #0023464d;display:grid;place-items:center}
+#knob{width:48px;height:48px;border-radius:50%;border:1px solid #fff6d7cc;background:#fefcf5aa;box-shadow:0 4px 13px #07172640}
+#deck{position:absolute;right:max(22px,env(safe-area-inset-right));bottom:max(24px,env(safe-area-inset-bottom));display:flex;gap:12px;align-items:flex-end}
+#deck button{border-radius:50%;font-size:14px;width:62px;height:62px;color:#fff;display:flex;flex-direction:column;gap:1px}
+#deck #act{width:86px;height:86px;border:2px solid #ffe09a;background:radial-gradient(ellipse at center,#346074fa,#0d293df7);box-shadow:inset 0 0 0 4px #ffffff17,0 4px 20px #03162835;font-size:16px;letter-spacing:.05em}
+#act b{color:var(--gold);font-size:23px}
+#prompt{position:absolute;bottom:26%;left:50%;transform:translateX(-50%);padding:9px 17px;color:var(--gold);background:#062535ef;max-width:90%;font-weight:600}
+#prompt:active{transform:translateX(-50%) scale(.96)}
+#meter{position:absolute;left:50%;top:33%;width:min(320px,74vw);transform:translate(-50%,-50%);padding:12px 18px 19px;border-radius:11px;background:var(--dark);font-size:14px;text-align:center}
+#track{width:100%;height:13px;border-radius:8px;background:#557080;position:relative;margin-top:13px}
+#zone{position:absolute;height:100%;background:var(--gold);border-radius:6px}
+#needle{position:absolute;top:-6px;width:4px;height:25px;background:#fff;border-radius:5px;box-shadow:0 0 5px #163041}
+#hint{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);text-shadow:0 2px 6px #000;background:#091b2bb3;border-radius:18px;padding:7px 19px;font-size:13px;white-space:nowrap}
+#modal{background:#081824ac;display:flex;align-items:center;justify-content:center;z-index:10;backdrop-filter:blur(5px)}
+article{padding:22px;width:min(670px,94vw);max-height:92svh;overflow:auto;touch-action:pan-y;background:linear-gradient(135deg,#19394cfa,#0a202ffe 85%);border:1px solid #f0d29470;border-radius:15px;box-shadow:0 30px 100px #020d1f70;scrollbar-width:thin}
+header,.row{display:flex;gap:9px;align-items:center;justify-content:space-between}
+header{padding-bottom:13px;border-bottom:1px solid var(--line);margin-bottom:14px}h2{font-size:22px;letter-spacing:2px}
+article p{font-size:14px;line-height:1.75;color:#c5dce5;margin:8px 0 15px;white-space:pre-line}article b{color:var(--gold)}
+#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#grid button{align-items:start;flex-direction:column;font-size:15px;padding:11px;white-space:normal;text-align:left;line-height:1.45}
+#grid button.on,#grid button:hover{border-color:var(--gold);background:#f4cf8920}
+#grid span{color:#b5d4df;font-size:12px}
+#grid strong{font-size:13px;color:var(--blue)}
+.row{flex-wrap:wrap;justify-content:start;margin:10px 0}.row button{flex:1}
+#bag{color:var(--gold);font-size:13px;line-height:1.9}
+@media(pointer:fine){#stick{display:none}}
+@media(pointer:coarse),(max-width:920px){#hint{display:none}}
+@media(max-width:690px),(max-height:490px){
+ #hero{width:133px;font-size:14px;min-height:39px;padding:6px 10px}#health{height:4px;margin-top:4px}#quest{padding:5px 10px;font-size:12px}
+ #top{top:max(8px,env(safe-area-inset-top))}#msg{font-size:13px;max-width:61%;padding:7px 13px;top:25%}
+ #stick{width:104px;height:104px;left:max(18px,env(safe-area-inset-left));bottom:17px}
+ #deck{bottom:16px;right:max(14px,env(safe-area-inset-right));gap:8px}#deck #act{width:73px;height:73px;font-size:14px}#deck button{width:55px;height:55px;font-size:13px}
+ #prompt{bottom:21%;min-height:38px;font-size:13px}
+ #meter{top:41%}article{padding:15px}#intro{font-size:12px}
+}
+@media(orientation:portrait){
+ #cover{background-position:22% center}#cover:before{background:linear-gradient(0deg,#0a1e30f9,#0b263ddb 26%,#10273a00 72%)}
+ #title{align-self:flex-end;width:100%;padding-bottom:9vh}#title h1{font-size:52px}#enter{margin-top:26px}
+ #grid{grid-template-columns:repeat(2,1fr)}#msg{top:17%;max-width:90%}
+ #deck{bottom:max(28px,env(safe-area-inset-bottom))}#stick{bottom:max(29px,env(safe-area-inset-bottom))}
+}
+</style></head><body>
+<div id="cover">
+ <div id="title"><small>S K Y B E L L</small><h1>钟湾镇</h1><h2>晨钟试炼</h2>
+ <button class="primary" id="enter" disabled>正在准备小镇…</button>
+ <p id="intro">任选三项试炼，去湖心敲响晨钟</p></div>
+ <div id="ver">晴昼　·　3D 试玩版 0.1</div>
+</div>
+<div id="hud" hidden>
+ <div id="top"><div><button id="hero"><span><b id="job">剑士</b><em>换职　›</em></span><div id="health"><i id="fill"></i></div></button>
+ <button id="quest"><span>晨钟试炼<strong id="stars"></strong></span><span id="goal"></span></button></div>
+ <button id="pause" aria-label="暂停与设置">Ⅱ</button></div>
+ <div id="target" hidden><span></span><i>◆</i></div>
+ <div id="msg"></div>
+ <div id="stick"><div id="knob"></div></div>
+ <div id="deck"><button id="dodge">闪避</button><button id="act"><b>✧</b><span>挥剑</span></button></div>
+ <button id="prompt" hidden></button>
+ <div id="meter" hidden><div id="cue"></div><div id="track"><div id="zone"></div><div id="needle"></div></div></div>
+ <div id="hint">WASD 移动　拖动视角　J 行动　空格闪避　E 互动　C 换职</div>
+</div>
+<div id="modal" hidden><article><header><h2 id="title2"></h2><button id="close" aria-label="关闭">×</button></header><div id="panel"></div></article></div>
+<!--GAME-->
+</body></html>
