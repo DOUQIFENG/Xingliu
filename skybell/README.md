@@ -10,6 +10,8 @@
 
 - 23 · [场景提取脚本](walk/studio/export.cjs) 已从运行时提取 100 组物件和 144 帧姿态。正在生成可独立打开的 Blender 场景。
 
+- 24 · [下载已整合的 Blender 工程](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/studio/Skybell-Town.blend)。已验证 110 个对象、8 张内嵌贴图、3 个相机、20 根骨骼及 144 帧动作。场景和角色均为可编辑三维数据，远山与悬岛使用背景筒。
+  
 ## 第 3 轮 · 晨钟试炼 0.1
 
 **[下载 3D 试玩包](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/Skybell-Walk.zip)** · [操作和构建](walk/) · [接手当前版本](HANDOFF.md)
