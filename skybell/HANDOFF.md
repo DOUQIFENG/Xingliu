@@ -12,7 +12,11 @@ git log -5 --oneline -- .
 
 如已有本地副本，先检查工作树并保留本地工作，再同步分支。若两人同时开发，可从当前提交另开工作分支。每完成一个可检查的阶段，就提交相应源文件、测试结果和 README 进度。此目录之外是原有星流项目，不要把预览直接推入 main 或覆盖现有站点。
 
-## 当前入口 · 晨钟试炼 0.1
+## Blender 美术入口 · 当前可编辑工程
+
+[Skybell-Town.blend](walk/studio/Skybell-Town.blend) 采用实际游戏街区几何体和 Aster.blend 的角色绑定。查看[场景说明](walk/studio/README.md)了解 3 个相机、装备开关、时间轴和验证脚本。角色为单一骨架，时间轴包含 144 帧待机、原地跑和挥剑动作。远山与悬岛是背景筒，宠物与晶灵为静态模型。浏览器的程序化场景与 Blender 编辑之间尚无自动回写功能。
+
+## 游戏入口 · 晨钟试炼 0.1
 
 **先看 [walk](walk/README.md)，下载 [离线试玩包](walk/Skybell-Walk.zip)。** 游戏入口在 ZIP 里的 Skybell-Walk.html，解压后用支持 WebGL 2 的浏览器打开。主源码在 walk/game.js。不要把旧版对比页或职业图鉴当成可玩版。
 

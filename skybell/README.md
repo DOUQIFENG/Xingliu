@@ -6,12 +6,15 @@
 
 ## Blender 资产
 
+[场景、时间轴和装备切换说明](walk/studio/README.md) · [下载完整工程](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/studio/Skybell-Town.blend)
+
 - 22 · [角色原始工程](walk/assets/Aster.blend) 已在 Blender 4.3.2 重新打开。包含 20 根骨骼的 Aster 与蒙皮网格 Traveler。正在将实际游戏街区和武器整理进同一工程。旧版 Skybell-Reference.blend 仅用于对齐构图。
 
 - 23 · [场景提取脚本](walk/studio/export.cjs) 已从运行时提取 100 组物件和 144 帧姿态。正在生成可独立打开的 Blender 场景。
 
 - 24 · [下载已整合的 Blender 工程](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/studio/Skybell-Town.blend)。已验证 110 个对象、8 张内嵌贴图、3 个相机、20 根骨骼及 144 帧动作。场景和角色均为可编辑三维数据，远山与悬岛使用背景筒。
-  
+- 25 · 整合工程已从空目录重开，验证纹理、动作与握剑挂点，并完成相机试渲染。
+
 ## 第 3 轮 · 晨钟试炼 0.1
 
 **[下载 3D 试玩包](https://github.com/DOUQIFENG/Xingliu/raw/refs/heads/skybell-art/skybell/walk/Skybell-Walk.zip)** · [操作和构建](walk/) · [接手当前版本](HANDOFF.md)
